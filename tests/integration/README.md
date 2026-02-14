@@ -4,9 +4,19 @@ This directory contains end-to-end tests that verify the full system loop.
 
 ## Prerequisites
 
-1.  **Docker Desktop** must be installed and running.
-2.  `docker-compose` must be available in your PATH.
-3.  The Python environment must have `docker`, `requests`, and `pytest` installed.
+1.  **Docker Environment**:
+    *   On Linux: Standard Docker Engine.
+    *   On macOS: **Colima** is recommended for CLI environments.
+        ```bash
+        brew install colima docker docker-compose
+        colima start --cpu 2 --memory 4
+        ```
+
+2.  **Python Dependencies**:
+    The integration tests require `docker`, `requests`, and `pytest`.
+    ```bash
+    pip install docker requests pytest
+    ```
 
 ## Running Tests
 
@@ -16,9 +26,15 @@ This directory contains end-to-end tests that verify the full system loop.
     ```
 
 2.  Run the integration suite:
-    ```bash
-    pytest tests/integration/test_system.py
-    ```
+    *   **macOS (Colima):** You must export the socket path.
+        ```bash
+        export DOCKER_HOST="unix://${HOME}/.colima/default/docker.sock"
+        pytest tests/integration/test_system.py
+        ```
+    *   **Standard Docker:**
+        ```bash
+        pytest tests/integration/test_system.py
+        ```
 
 ## What is Tested?
 
