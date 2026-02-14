@@ -47,11 +47,14 @@ services:
       - AXON_MODE=worker
       - AXON_CORE_URL=http://axon-core:8000
       - AXON_REDPANDA_BROKERS=redpanda:9092
+      - AXON_OLLAMA_URL=http://ollama:11434
     depends_on:
       axon-core:
         condition: service_started
       redpanda:
         condition: service_healthy
+      ollama:
+        condition: service_started
 
   axon-reporter:
     build:
@@ -63,5 +66,13 @@ services:
       axon-core:
         condition: service_started
 
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
 volumes:
   redpanda-0:
+  ollama_data:
