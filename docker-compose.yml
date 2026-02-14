@@ -1,0 +1,67 @@
+services:
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v23.3.11
+    command:
+      - redpanda
+      - start
+      - --smp 1 
+      - --memory 1G 
+      - --reserve-memory 0M
+      - --overprovisioned
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
+      - --pandaproxy-addr internal://0.0.0.0:8082,external://0.0.0.0:18082
+      - --advertise-pandaproxy-addr internal://redpanda:8082,external://localhost:18082
+      - --schema-registry-addr internal://0.0.0.0:8081,external://0.0.0.0:18081
+      - --rpc-addr 0.0.0.0:33145
+      - --advertise-rpc-addr redpanda:33145
+    ports:
+      - 18081:18081
+      - 18082:18082
+      - 19092:19092
+      - 9644:9644
+    volumes:
+      - redpanda-0:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -P 'Healthy:.*true' || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  axon-core:
+    build: 
+      context: ./axon-core
+    ports:
+      - "8000:8000"
+    environment:
+      - AXON_REDPANDA_BROKERS=redpanda:9092
+      - AXON_ENV=docker
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
+  axon-worker:
+    build:
+      context: ./axon-agent
+    environment:
+      - AXON_MODE=worker
+      - AXON_CORE_URL=http://axon-core:8000
+      - AXON_REDPANDA_BROKERS=redpanda:9092
+    depends_on:
+      axon-core:
+        condition: service_started
+      redpanda:
+        condition: service_healthy
+
+  axon-reporter:
+    build:
+      context: ./axon-agent
+    environment:
+      - AXON_MODE=reporter
+      - AXON_CORE_URL=http://axon-core:8000
+    depends_on:
+      axon-core:
+        condition: service_started
+
+volumes:
+  redpanda-0:
