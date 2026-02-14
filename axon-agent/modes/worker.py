@@ -21,6 +21,11 @@ class WorkerMode:
             await asyncio.sleep(5) # Simulate render time
         elif job_type == "JOB_CODE":
             await asyncio.sleep(2)
+        elif job_type == "JOB_VISION":
+            print(f"[{self.agent_id}] 👁️ Analyzing Image...")
+            # Simulate vision model latency
+            await asyncio.sleep(3)
+            print(f"[{self.agent_id}] 👁️ Image Analysis Complete: 'A cat sitting on a keyboard'")
         else:
             await asyncio.sleep(1)
             
