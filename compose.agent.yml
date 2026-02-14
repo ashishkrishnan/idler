@@ -1,0 +1,26 @@
+services:
+  axon-agent:
+    image: ghcr.io/yourusername/axon-agent:latest
+    build:
+      context: ./axon-agent
+      dockerfile: Dockerfile
+    network_mode: "host" # Recommended for accurate HW detection and WoL
+    restart: unless-stopped
+    environment:
+      # --- Identity ---
+      # Automatically generated if not set, or override for persistence
+      # - AXON_AGENT_ID=my-gaming-pc
+      
+      # --- Mode Selection ---
+      # Options: worker (Linux), reporter (Windows), edge (Pi)
+      # If unset, it attempts to auto-detect based on OS/Arch
+      - AXON_MODE=worker
+
+      # --- Connectivity ---
+      # Point these to your AXON Core server IP
+      - AXON_CORE_URL=http://192.168.1.100:8000
+      - AXON_REDPANDA_BROKERS=192.168.1.100:19092
+      
+    volumes:
+      # Optional: Mount Docker socket if the agent needs to orchestrate containers
+      - /var/run/docker.sock:/var/run/docker.sock
