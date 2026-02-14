@@ -1,0 +1,14 @@
+site_name: AXON Documentation
+site_description: Agentic X-platform Orchestration Network for Hybrid Home Labs
+repo_url: https://github.com/yourusername/axon
+edit_uri: edit/main/axon-docs/docs/
+
+theme:
+  name: material
+  features:
+    - navigation.expand
+    - content.code.copy
+
+nav:
+  - Home: index.md
+  - Architecture: architecture.md
