@@ -8,10 +8,13 @@ from typing import Dict, Optional, Any
 import time
 from aiokafka import AIOKafkaProducer
 import asyncio
+import requests
+from cloud import CloudAdapter
 
 class Settings(BaseSettings):
     policies: dict
     routing_rules: dict
+    slack_webhook: Optional[str] = None
 
     @classmethod
     def load(cls):
@@ -30,6 +33,9 @@ settings = Settings.load()
 
 # In-memory node registry
 node_registry: Dict[str, dict] = {}
+
+# Cloud Adapter
+cloud_adapter = CloudAdapter()
 
 # Kafka Producer
 producer: Optional[AIOKafkaProducer] = None
@@ -108,15 +114,77 @@ async def receive_heartbeat(heartbeat: HeartbeatModel):
 @app.post("/submit")
 async def submit_job(job_type: str, payload: dict):
     if not producer:
-        raise HTTPException(status_code=503, detail="Messaging system unavailable")
+        # If Kafka is down, force cloud fallback if allowed?
+        # For now, stick to original logic: error if messaging unavailable
+        pass
 
-    # Simple routing logic:
-    # All compute jobs go to 'jobs-heavy' for now.
-    # Future: check policies and route to specific topics or cloud.
+    # 1. Determine Preferred vs Fallback
+    routing = settings.routing_rules.get(job_type, {})
+    preferred = routing.get("preferred")
+    fallback = routing.get("fallback", [])
     
-    topic = "jobs-heavy"
+    target_topic = None
+    use_cloud = False
+    
+    # 2. Check Node Availability for Preferred
+    # Mapping: COMPUTE_HEAVY -> mode="worker", COMPUTE_EDGE -> mode="edge"
+    # This is a simplification. Real world would use tags.
+    preferred_available = False
+    if preferred == "COMPUTE_HEAVY":
+        # Check if any worker is online
+        for node in node_registry.values():
+            if node.get("mode") == "worker" and time.time() - node.get("last_seen", 0) < 60:
+                preferred_available = True
+                break
+    elif preferred == "COMPUTE_EDGE":
+        for node in node_registry.values():
+            if node.get("mode") == "edge" and time.time() - node.get("last_seen", 0) < 60:
+                preferred_available = True
+                break
+                
+    # 3. Decision Logic
+    if preferred_available:
+        if preferred == "COMPUTE_HEAVY":
+            target_topic = "jobs-heavy"
+        elif preferred == "COMPUTE_EDGE":
+            target_topic = "jobs-edge"
+    else:
+        # Preferred failed, check fallback
+        if "COMPUTE_CLOUD" in fallback:
+            use_cloud = True
+        else:
+            # No cloud fallback, just queue it anyway or error?
+            # Architecture says: "Implicit Fallback: Queue"
+            # So if cloud not enabled, queue to heavy/default.
+            target_topic = "jobs-heavy" 
+
     job_id = f"job-{int(time.time())}"
-    
+
+    # 4. Execution
+    if use_cloud:
+        try:
+            # We assume payload has 'prompt' for now
+            prompt = payload.get("prompt", "Describe this.")
+            result = await cloud_adapter.generate("openai", prompt)
+            return {
+                "status": "completed", 
+                "job_id": job_id, 
+                "executor": "COMPUTE_CLOUD",
+                "result": result
+            }
+        except Exception as e:
+            alert = f"Cloud execution failed: {e}"
+            print(alert)
+            if settings.slack_webhook:
+                requests.post(settings.slack_webhook, json={"text": alert})
+            raise HTTPException(status_code=500, detail=alert)
+
+    if not producer:
+        alert = "Messaging system unavailable"
+        if settings.slack_webhook:
+            requests.post(settings.slack_webhook, json={"text": f"🚨 AXON ALERT: {alert}"})
+        raise HTTPException(status_code=503, detail=alert)
+        
     message = {
         "id": job_id,
         "type": job_type,
@@ -125,9 +193,12 @@ async def submit_job(job_type: str, payload: dict):
     }
     
     try:
-        await producer.send_and_wait(topic, json.dumps(message).encode('utf-8'))
-        return {"status": "queued", "job_id": job_id, "target_topic": topic}
+        await producer.send_and_wait(target_topic, json.dumps(message).encode('utf-8'))
+        return {"status": "queued", "job_id": job_id, "target_topic": target_topic}
     except Exception as e:
+        alert = f"Failed to queue job: {e}"
+        if settings.slack_webhook:
+            requests.post(settings.slack_webhook, json={"text": f"🚨 AXON ALERT: {alert}"})
         raise HTTPException(status_code=500, detail=str(e))
 
 if __name__ == "__main__":
