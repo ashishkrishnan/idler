@@ -21,6 +21,12 @@ services:
       - AXON_CORE_URL=http://192.168.1.100:8000
       - AXON_REDPANDA_BROKERS=192.168.1.100:19092
       
+      # --- Local LLM ---
+      # If running Ollama on the same machine (host)
+      - AXON_OLLAMA_URL=http://host.docker.internal:11434
+      # Or if using host networking
+      # - AXON_OLLAMA_URL=http://localhost:11434
+      
     volumes:
       # Optional: Mount Docker socket if the agent needs to orchestrate containers
       - /var/run/docker.sock:/var/run/docker.sock

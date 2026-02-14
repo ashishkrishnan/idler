@@ -2,20 +2,25 @@ import asyncio
 import json
 import logging
 import socket
+import os
 import requests
+import aiohttp
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
+from llm import OllamaClient
 
 class WorkerMode:
     def __init__(self, agent_id, broker_url, core_url=None):
         self.agent_id = agent_id
         self.broker_url = broker_url
-        self.core_url = core_url or "http://axon-core:8000" # Default internal docker DNS
+        self.core_url = core_url or "http://axon-core:8000"
+        self.ollama_url = os.getenv("AXON_OLLAMA_URL", "http://localhost:11434")
         self.topic = "jobs-heavy"
         self.hostname = socket.gethostname()
         self.producer = None
+        self.llm = OllamaClient(self.ollama_url)
 
     async def send_heartbeat(self):
-        """Periodically send heartbeat to Core via HTTP"""
+        """Periodically send heartbeat to Core via HTTP (non-blocking)"""
         while True:
             try:
                 payload = {
@@ -25,11 +30,10 @@ class WorkerMode:
                     "status": "IDLE", # TODO: Update based on actual load
                     "mode": "worker"
                 }
-                # Use a short timeout to not block the event loop significantly
-                # In production, use aiohttp
-                requests.post(f"{self.core_url}/heartbeat", json=payload, timeout=2)
+                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=2)) as session:
+                    await session.post(f"{self.core_url}/heartbeat", json=payload)
             except Exception as e:
-                print(f"[{self.agent_id}] Heartbeat failed: {e}")
+                pass # Silent fail on heartbeat to reduce log spam
             
             await asyncio.sleep(5)
 
@@ -37,27 +41,40 @@ class WorkerMode:
         """Simulate job execution and report result"""
         job_id = job_data.get("id", "unknown")
         job_type = job_data.get("type", "generic")
+        payload = job_data.get("payload", {})
         
         print(f"[{self.agent_id}] 🔨 Executing Job {job_id} ({job_type})...")
         
         result = None
-        # Simulate work based on job type
+        
+        # --- JOB EXECUTION LOGIC ---
         if job_type == "JOB_VIDEO":
             await asyncio.sleep(5) # Simulate render time
             result = "video_rendered.mp4"
+            
         elif job_type == "JOB_CODE":
-            await asyncio.sleep(2)
-            result = "print('Hello World')"
+            prompt = payload.get("prompt", "Write Hello World")
+            print(f"[{self.agent_id}] 🦙 Generating Code (Llama3)...")
+            result = await self.llm.generate(prompt, model="llama3")
+            
         elif job_type == "JOB_VISION":
-            print(f"[{self.agent_id}] 👁️ Analyzing Image...")
-            await asyncio.sleep(3)
-            result = "A cat sitting on a keyboard"
-            print(f"[{self.agent_id}] 👁️ Image Analysis Complete: '{result}'")
+            print(f"[{self.agent_id}] 👁️ Analyzing Image (LLaVA)...")
+            image_b64 = payload.get("image")
+            prompt = payload.get("prompt", "Describe this image")
+            
+            if image_b64:
+                result = await self.llm.analyze_image(image_b64, prompt, model="llava")
+            else:
+                result = "Error: No image provided in payload"
+                
         else:
             await asyncio.sleep(1)
-            result = "Done"
+            result = f"Completed generic job: {job_type}"
             
         print(f"[{self.agent_id}] ✅ Job {job_id} Complete!")
+        # Truncate result for logging
+        log_result = (result[:50] + '...') if len(str(result)) > 50 else result
+        print(f"[{self.agent_id}] Result: {log_result}")
         
         # Post result to results topic
         if self.producer:
@@ -69,9 +86,9 @@ class WorkerMode:
                     "worker_id": self.agent_id
                 }
                 await self.producer.send_and_wait("jobs-results", json.dumps(message).encode('utf-8'))
-                print(f"[{self.agent_id}] 📤 Result sent to jobs-results")
             except Exception as e:
                 print(f"[{self.agent_id}] Failed to send result: {e}")
+
 
     async def run_loop(self):
         print(f"[{self.agent_id}] Starting Worker Mode (Linux/Heavy)...")
