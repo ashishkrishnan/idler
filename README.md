@@ -1,0 +1,117 @@
+# AXON: Agentic X-platform Orchestration Network
+
+**AXON** is an open-source, privacy-first AI orchestration platform designed for hybrid home labs. It serves as the "nervous system" connecting your disparate hardware—from Raspberry Pis to RTX 4090s and Cloud APIs—into a single, intelligent organism.
+
+## 🚀 Key Features
+
+*   **State-Aware Routing:** Respects your machine's state (e.g., "Gaming Mode" vs "Worker Mode").
+*   **Local-First:** Prioritizes local silicon; offloads to cloud (OpenAI/Gemini) only via strict policy or fallback.
+*   **Universal Agent:** A single, modular client runs on every node to report status and capability.
+*   **Implicit Fallback:** Jobs are never lost; they cascade from `Preferred` -> `Fallback` -> `Queue`.
+*   **Multi-Modal:** Supports Text, Code, Vision, and Video Rendering jobs.
+
+## 🏗️ Architecture
+
+AXON consists of three primary components:
+
+| Component | Description | Tech Stack |
+| :--- | :--- | :--- |
+| **axon-core** | The Brain. Central Orchestrator & API Gateway. | FastAPI, Redpanda (Kafka) |
+| **axon-agent** | The Universal Client. Runs on all nodes (Worker, Reporter, Edge). | Python, psutil |
+| **axon-trigger** | The Hardware Hand. Wraps WoL and Sparkplug. | Python, Wake-on-LAN |
+
+### Agent Modes
+*   **Worker Mode (Linux):** Heavy compute node. Consumes jobs from Redpanda.
+*   **Reporter Mode (Windows):** Detects gaming state (e.g., Steam running) to prevent job routing.
+*   **Edge Mode (Pi):** Lightweight agent for voice/sensors.
+
+## 🛠️ Prerequisites
+
+*   **Docker & Docker Compose** (Recommended for orchestration)
+*   **Python 3.11+** (For local development)
+
+## ⚡ Quick Start
+
+1.  **Clone the Repository**
+    ```bash
+    git clone https://github.com/yourusername/axon.git
+    cd axon
+    ```
+
+2.  **Start the Stack**
+    This spins up Redpanda, the Core Orchestrator, and simulated Agents.
+    ```bash
+    docker-compose up -d --build
+    ```
+
+3.  **Submit a Job**
+    Send a coding task to the orchestrator:
+    ```bash
+    curl -X POST "http://localhost:8000/submit?job_type=JOB_CODE" \
+         -d '{"prompt": "Write a Python script to sort a list"}'
+    ```
+
+4.  **View Logs**
+    Watch the worker pick up the job:
+    ```bash
+    docker logs -f axon-axon-worker-1
+    ```
+
+## ⚙️ Configuration
+
+### Environment Variables
+Set these in `docker-compose.yml` or your environment:
+*   `OPENAI_API_KEY`: API Key for cloud fallback.
+*   `GEMINI_API_KEY`: API Key for cloud fallback.
+*   `AXON_REDPANDA_BROKERS`: Redpanda address (default: `redpanda:9092` internal).
+
+### Policy Configuration (`axon-core/settings.json`)
+Define how jobs move through your system:
+```json
+{
+  "routing_rules": {
+    "code": { "preferred": "COMPUTE_HEAVY", "fallback": ["COMPUTE_CLOUD"] },
+    "video": { "preferred": "COMPUTE_HEAVY", "fallback": [] }
+  }
+}
+```
+
+## 🧪 Testing
+
+### Unit Tests
+Run the mocked test suite (no Docker required):
+```bash
+# Create venv and install dependencies
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r test-requirements.txt
+
+# Run tests
+pytest tests/unit
+```
+
+### Integration Tests
+Verify the full system loop (Docker required):
+```bash
+# Ensure stack is running
+docker-compose up -d
+
+# Run integration tests
+pytest tests/integration/test_system.py
+```
+
+## 📂 Repository Structure
+
+```
+.
+├── axon-core/          # Orchestrator Service
+├── axon-agent/         # Universal Client Code
+├── axon-trigger/       # Hardware Abstraction
+├── axon-docs/          # Documentation (MkDocs)
+├── tests/              # Unit and Integration Tests
+├── docker-compose.yml  # Deployment Orchestration
+└── architecture.md     # Design Specification
+```
+
+## 📄 License
+
+This project is licensed under the **Apache 2.0 License**. See `LICENSE` for details.
