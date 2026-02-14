@@ -46,7 +46,7 @@ async def main():
     if mode == "reporter":
         agent = ReporterMode(agent_id, core_url)
     elif mode == "worker":
-        agent = WorkerMode(agent_id, redpanda_brokers)
+        agent = WorkerMode(agent_id, redpanda_brokers, core_url)
     elif mode == "edge":
         agent = EdgeMode(agent_id, core_url)
     else:
