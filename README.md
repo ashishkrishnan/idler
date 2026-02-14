@@ -57,6 +57,33 @@ AXON consists of three primary components:
     docker logs -f axon-axon-worker-1
     ```
 
+## 🌐 Distributed Deployment
+
+To run AXON on multiple machines (e.g., a central server + a gaming PC + a Raspberry Pi):
+
+### 1. The Core Server (The Spine)
+Run the main stack on your primary server (e.g., Ubuntu/Docker). This hosts the API, Redpanda, and the Router.
+```bash
+# On the Server (IP: 192.168.1.100)
+docker-compose up -d --build axon-core redpanda
+```
+
+### 2. The Remote Agents (The Limbs)
+On your other machines (Gaming PC, Pi), use the `compose.agent.yml` file.
+
+1.  Copy `compose.agent.yml` and the `axon-agent/` directory to the remote machine.
+2.  Edit `compose.agent.yml` to point to your Core Server IP:
+    ```yaml
+    environment:
+      - AXON_CORE_URL=http://192.168.1.100:8000
+      - AXON_REDPANDA_BROKERS=192.168.1.100:19092
+      - AXON_MODE=worker # or reporter, edge
+    ```
+3.  Start the Agent:
+    ```bash
+    docker-compose -f compose.agent.yml up -d --build
+    ```
+
 ## ⚙️ Configuration
 
 ### Environment Variables
