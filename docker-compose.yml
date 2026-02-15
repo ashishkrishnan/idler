@@ -1,7 +1,8 @@
 services:
   axon-core:
     build: 
-      context: ./axon-core
+      context: .
+      dockerfile: axon-core/Dockerfile
     ports:
       - "8000:8000"
     environment:

@@ -10,6 +10,10 @@
     "RESULTS": "jobs-results",
     "HEARTBEAT": "system-heartbeats"
   },
+  "sparkplug": {
+    "url": "",
+    "default_os": "ubuntu"
+  },
   "routing_rules": {
     "code": { "preferred": "COMPUTE_HEAVY", "fallback": ["COMPUTE_CLOUD"] },
     "video": { "preferred": "COMPUTE_HEAVY", "fallback": [] }

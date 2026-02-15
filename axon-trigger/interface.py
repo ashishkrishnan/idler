@@ -1,29 +1,61 @@
 import requests
 import wakeonlan
+from typing import Optional
 
 class AxonTrigger:
     def __init__(self, sparkplug_url: str):
-        self.url = sparkplug_url
+        self.url = sparkplug_url.rstrip("/")
 
-    def wake_node(self, mac_address: str, node_id: str = None):
+    def check_health(self) -> bool:
+        """Check if Sparkplug hardware is online."""
+        try:
+            resp = requests.get(f"{self.url}/health", timeout=2)
+            return resp.status_code == 200
+        except requests.RequestException:
+            return False
+
+    def wake(self, os_type: str = None, strategy: str = None, force: bool = False):
         """
-        Abstracts the physical act of waking a machine.
-        1. Sends a standard Magic Packet (WoL).
-        2. Optionally calls a Sparkplug API if a node_id is provided.
+        Trigger a wake event via Sparkplug.
+        
+        Args:
+            os_type (str): 'windows' or 'ubuntu'. If None, boots default.
+            strategy (str): 'aggressive' for stubborn motherboards.
+            force (bool): Override cooldown periods.
         """
-        # 1. Standard WoL (Hardware level)
+        params = {}
+        if os_type:
+            params['os'] = os_type
+        if strategy:
+            params['strategy'] = strategy
+        if force:
+            params['force'] = 'true'
+
+        try:
+            print(f"⚡ AXON TRIGGER: Waking node via {self.url} (Params: {params})...")
+            resp = requests.post(f"{self.url}/wake", params=params, timeout=5)
+            resp.raise_for_status()
+            return True
+        except requests.RequestException as e:
+            print(f"❌ Failed to trigger wake: {e}")
+            return False
+
+    def shutdown(self):
+        """Trigger a hard shutdown via Sparkplug relay."""
+        try:
+            print(f"🔌 AXON TRIGGER: Sending Shutdown signal...")
+            requests.post(f"{self.url}/shutdown", timeout=5)
+            return True
+        except requests.RequestException as e:
+            print(f"❌ Failed to trigger shutdown: {e}")
+            return False
+
+    def wake_on_lan(self, mac_address: str):
+        """Legacy WoL fallback."""
         print(f"⚡ AXON TRIGGER: Sending WoL Magic Packet to {mac_address}...")
         wakeonlan.send_magic_packet(mac_address)
-        
-        # 2. Sparkplug Trigger (Infrastructure level - e.g. ESP32 relay)
-        if node_id:
-            print(f"⚡ AXON TRIGGER: Calling Sparkplug API for {node_id}...")
-            try:
-                requests.post(f"{self.url}/wake", json={"target": node_id}, timeout=2)
-            except requests.RequestException as e:
-                print(f"Warning: Failed to reach Sparkplug at {self.url}: {e}")
 
 if __name__ == "__main__":
     # Example usage
-    trigger = AxonTrigger("http://localhost:5000")
-    trigger.wake_node("00:11:22:33:44:55", node_id="pc-heavy")
+    trigger = AxonTrigger("http://sparkplug.local")
+    trigger.wake(os_type="windows", strategy="aggressive")

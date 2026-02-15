@@ -6,15 +6,24 @@ import os
 from contextlib import asynccontextmanager
 from typing import Dict, Optional, Any
 import time
+import sys
+sys.path.append("/app/axon-trigger") # Ensure trigger is importable in Docker
+
 from aiokafka import AIOKafkaProducer, AIOKafkaConsumer
 import asyncio
 import requests
 from cloud import CloudAdapter
+try:
+    from interface import AxonTrigger
+except ImportError:
+    # Fallback for local dev if paths aren't perfect
+    AxonTrigger = None
 
 class Settings(BaseSettings):
     policies: dict
     routing_rules: dict
-    topics: dict = {} # Loaded from external file
+    topics: dict = {} 
+    sparkplug: dict = {"url": "", "default_os": "ubuntu"}
     slack_webhook: Optional[str] = None
 
     @classmethod
@@ -222,8 +231,19 @@ async def submit_job(job_type: str, payload: dict):
         if "COMPUTE_CLOUD" in fallback:
             use_cloud = True
         else:
-            # No cloud fallback, just queue it anyway or error?
-            # Architecture says: "Implicit Fallback: Queue"
+            # Attempt Wake-on-LAN / Sparkplug if configured
+            if preferred == "COMPUTE_HEAVY" and AxonTrigger:
+                spark_url = settings.sparkplug.get("url")
+                if spark_url:
+                    try:
+                        os_type = settings.sparkplug.get("default_os", "ubuntu")
+                        print(f"⚡ AXON CORE: Initiating wake sequence for Heavy Node ({os_type})...")
+                        trigger = AxonTrigger(spark_url)
+                        trigger.wake(os_type=os_type)
+                    except Exception as e:
+                        print(f"⚠️ Failed to trigger wake: {e}")
+
+            # Queue message anyway (Implicit Fallback)
             target_topic = settings.topics.get("COMPUTE_HEAVY", "jobs-heavy")
 
     job_id = f"job-{int(time.time())}"

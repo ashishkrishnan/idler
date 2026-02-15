@@ -143,6 +143,26 @@ curl -X POST "http://localhost:8000/submit?job_type=JOB_VIDEO" \
   -d '{}'
 ```
 
+## 🔌 Hardware Control (Sparkplug)
+
+AXON can automatically wake up dormant high-performance nodes when a heavy job arrives and no workers are online. It uses `axon-trigger` to interface with a **Sparkplug** relay (ESP32/RPi based WoL gateway).
+
+### Configuration (`axon-core/settings.json`)
+```json
+{
+  "sparkplug": {
+    "url": "http://192.168.1.50:80",
+    "default_os": "ubuntu"
+  }
+}
+```
+
+### Behavior
+1.  **Job Submitted:** You send a `JOB_VIDEO` request.
+2.  **Check:** Core sees no `COMPUTE_HEAVY` nodes online.
+3.  **Trigger:** Core sends `POST /wake?os=ubuntu` to the Sparkplug URL.
+4.  **Queue:** The job waits in Redpanda until the machine boots and the `axon-worker` starts processing.
+
 ## 🗄️ Large Data Support (S3/MinIO)
 
 AXON supports processing large files (images, videos) by fetching them directly from S3-compatible storage (MinIO) or HTTP URLs, avoiding API payload limits.
