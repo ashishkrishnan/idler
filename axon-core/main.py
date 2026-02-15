@@ -6,7 +6,7 @@ import os
 from contextlib import asynccontextmanager
 from typing import Dict, Optional, Any
 import time
-from aiokafka import AIOKafkaProducer
+from aiokafka import AIOKafkaProducer, AIOKafkaConsumer
 import asyncio
 import requests
 from cloud import CloudAdapter
@@ -14,7 +14,12 @@ from cloud import CloudAdapter
 class Settings(BaseSettings):
     policies: dict
     routing_rules: dict
-    topics: dict = {"COMPUTE_HEAVY": "jobs-heavy", "COMPUTE_EDGE": "jobs-edge", "RESULTS": "jobs-results"}
+    topics: dict = {
+        "COMPUTE_HEAVY": "jobs-heavy", 
+        "COMPUTE_EDGE": "jobs-edge", 
+        "RESULTS": "jobs-results",
+        "HEARTBEAT": "system-heartbeats"
+    }
     slack_webhook: Optional[str] = None
 
     @classmethod
@@ -61,7 +66,7 @@ async def lifespan(app: FastAPI):
     for i in range(5):
         try:
             await producer.start()
-            print("AXON Core: Connected to Redpanda!")
+            print("AXON Core: Producer Connected!")
             connected = True
             break
         except Exception as e:
@@ -69,15 +74,52 @@ async def lifespan(app: FastAPI):
             await asyncio.sleep(5)
     
     if not connected:
-        print("AXON Core: Failed to connect to Redpanda after retries. Operating in degraded mode.")
+        print("AXON Core: Failed to connect Producer. Operating in degraded mode.")
         producer = None
+    
+    # Start Heartbeat Consumer Task
+    consumer_task = asyncio.create_task(consume_heartbeats())
             
     yield
     
-    # Shutdown: Disconnect
+    # Shutdown
+    consumer_task.cancel()
+    try:
+        await consumer_task
+    except asyncio.CancelledError:
+        pass
+        
     if producer:
         await producer.stop()
     print("AXON Core: Shutting down...")
+
+async def consume_heartbeats():
+    """Background task to consume system heartbeats"""
+    consumer = AIOKafkaConsumer(
+        settings.topics["HEARTBEAT"],
+        bootstrap_servers=REDPANDA_BROKERS,
+        group_id="axon-core-registry",
+        auto_offset_reset='latest'
+    )
+    try:
+        await consumer.start()
+        print("AXON Core: Heartbeat Consumer Started")
+        async for msg in consumer:
+            try:
+                payload = json.loads(msg.value.decode('utf-8'))
+                agent_id = payload.get("id")
+                if agent_id:
+                    node_registry[agent_id] = payload
+                    node_registry[agent_id]['last_seen'] = time.time()
+                    # print(f"❤️ Heartbeat from {agent_id}") # Debug only
+            except Exception as e:
+                print(f"Error processing heartbeat: {e}")
+    except asyncio.CancelledError:
+        print("Heartbeat consumer stopping...")
+    except Exception as e:
+        print(f"Heartbeat consumer crashed: {e}")
+    finally:
+        await consumer.stop()
 
 app = FastAPI(title="AXON Core", lifespan=lifespan)
 
@@ -106,6 +148,7 @@ async def get_nodes():
     }
     return active_nodes
 
+# Legacy endpoint - keeping it for now until full agent migration, but logic is duplicated
 @app.post("/heartbeat")
 async def receive_heartbeat(heartbeat: HeartbeatModel):
     node_registry[heartbeat.id] = heartbeat.dict()

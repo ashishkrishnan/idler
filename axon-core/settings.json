@@ -7,7 +7,8 @@
   "topics": {
     "COMPUTE_HEAVY": "jobs-heavy",
     "COMPUTE_EDGE": "jobs-edge",
-    "RESULTS": "jobs-results"
+    "RESULTS": "jobs-results",
+    "HEARTBEAT": "system-heartbeats"
   },
   "routing_rules": {
     "code": { "preferred": "COMPUTE_HEAVY", "fallback": ["COMPUTE_CLOUD"] },

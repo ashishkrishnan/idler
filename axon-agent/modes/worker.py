@@ -21,7 +21,7 @@ class WorkerMode:
         self.llm = OllamaClient(self.ollama_url)
 
     async def send_heartbeat(self):
-        """Periodically send heartbeat to Core via HTTP (non-blocking)"""
+        """Periodically send heartbeat to Core via Kafka"""
         while True:
             try:
                 payload = {
@@ -31,10 +31,18 @@ class WorkerMode:
                     "status": "IDLE", # TODO: Update based on actual load
                     "mode": "worker"
                 }
-                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=2)) as session:
-                    await session.post(f"{self.core_url}/heartbeat", json=payload)
+                
+                if self.producer:
+                    # Send to Kafka
+                    await self.producer.send_and_wait("system-heartbeats", json.dumps(payload).encode('utf-8'))
+                else:
+                    # Fallback HTTP if producer not ready (rare in worker)
+                    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=2)) as session:
+                        await session.post(f"{self.core_url}/heartbeat", json=payload)
+                        
             except Exception as e:
-                pass # Silent fail on heartbeat to reduce log spam
+                # print(f"[{self.agent_id}] Heartbeat failed: {e}")
+                pass 
             
             await asyncio.sleep(5)
 
