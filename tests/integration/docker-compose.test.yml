@@ -1,0 +1,57 @@
+services:
+  # --- Mocks ---
+  mock-redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v23.3.11
+    command:
+      - redpanda
+      - start
+      - --smp 1 
+      - --memory 1G 
+      - --reserve-memory 0M
+      - --overprovisioned
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr internal://mock-redpanda:9092,external://mock-redpanda:9092
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -P 'Healthy:.*true' || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  mock-ollama:
+    build:
+      context: ../mocks/ollama
+    ports:
+      - "11434:11434"
+
+  # --- System Under Test ---
+  axon-core:
+    build: 
+      context: ../../axon-core
+    ports:
+      - "8000:8000"
+    environment:
+      - AXON_REDPANDA_BROKERS=mock-redpanda:9092
+      - AXON_ENV=test
+    depends_on:
+      mock-redpanda:
+        condition: service_healthy
+    volumes:
+      - ../../config/topics.json:/app/config/topics.json
+
+  axon-worker:
+    build:
+      context: ../../axon-agent
+    environment:
+      - AXON_MODE=worker
+      - AXON_CORE_URL=http://axon-core:8000
+      - AXON_REDPANDA_BROKERS=mock-redpanda:9092
+      - AXON_OLLAMA_URL=http://mock-ollama:11434
+    depends_on:
+      axon-core:
+        condition: service_started
+      mock-redpanda:
+        condition: service_healthy
+      mock-ollama:
+        condition: service_started
+    volumes:
+      - ../../config/topics.json:/app/config/topics.json

@@ -4,30 +4,32 @@ import time
 import json
 import docker
 import os
+import subprocess
 
-# Configuration (Assume default ports from docker-compose)
+# Configuration
 CORE_URL = "http://localhost:8000"
-REDPANDA_BROKERS = "localhost:19092" # External listener
 
 @pytest.fixture(scope="module")
-def docker_stack():
-    """Ensure docker stack is running."""
-    # This is a placeholder. In a real CI, this would spin up the stack.
-    # For now, we assume the user has run `docker-compose up`
-    client = docker.from_env()
-    containers = client.containers.list()
+def test_stack():
+    """Spin up the test stack and tear it down after."""
+    compose_file = os.path.join(os.path.dirname(__file__), "docker-compose.test.yml")
     
-    # Check if axon-core is running
-    core = next((c for c in containers if "axon-core" in c.name), None)
-    if not core:
-        pytest.skip("Docker stack not running. Run `docker-compose up` first.")
+    # 1. Start Stack
+    subprocess.run(
+        ["docker-compose", "-f", compose_file, "up", "-d", "--build"], 
+        check=True
+    )
     
-    # Check if axon-worker is running
-    worker = next((c for c in containers if "axon-worker" in c.name), None)
-    if not worker:
-        pytest.skip("Worker container not running.")
-        
-    return client
+    # 2. Wait for services
+    time.sleep(10) # Give containers time to initialize
+    
+    yield
+    
+    # 3. Teardown
+    subprocess.run(
+        ["docker-compose", "-f", compose_file, "down"], 
+        check=True
+    )
 
 def wait_for_worker(timeout=30):
     """Poll Core until a worker is registered."""
@@ -45,7 +47,7 @@ def wait_for_worker(timeout=30):
         time.sleep(1)
     return False
 
-def test_full_job_lifecycle():
+def test_full_job_lifecycle(test_stack):
     # 1. Wait for Worker to be online (Heartbeat Check)
     assert wait_for_worker(), "No worker nodes found after 30s"
 
@@ -57,21 +59,21 @@ def test_full_job_lifecycle():
     data = resp.json()
     
     # 3. Verify Routing
-    # Since worker is online, it should queue to jobs-heavy, NOT Cloud
     assert data["status"] == "queued"
     assert data["target_topic"] == "jobs-heavy"
     job_id = data["job_id"]
     print(f"Job submitted: {job_id}")
 
     # 4. Verify Execution (Logs Check)
-    # Since we don't have a consumer for 'jobs-results' in this test script yet,
-    # we'll check the worker logs for the success message.
     client = docker.from_env()
-    worker = next(c for c in client.containers.list() if "axon-worker" in c.name)
+    # Find container by name prefix from compose project
+    containers = client.containers.list()
+    worker = next((c for c in containers if "axon-worker" in c.name), None)
+    assert worker is not None
     
     found = False
     start = time.time()
-    while time.time() - start < 10:
+    while time.time() - start < 15:
         logs = worker.logs().decode('utf-8')
         if f"✅ Job {job_id} Complete!" in logs:
             found = True
