@@ -1,6 +1,6 @@
 # AXON: Agentic X-platform Orchestration Network
 
-**AXON** is an open-source, privacy-first AI orchestration platform designed for hybrid home labs. It serves as the "nervous system" connecting your disparate hardware—from Raspberry Pis to RTX 4090s and Cloud APIs—into a single, intelligent organism.
+**AXON** is a distributed AI orchestration fabric for hybrid home labs. It unifies your personal infrastructure—from low-power edge devices to high-performance workstations—into a single, intelligent organism. By treating your home lab as a cohesive nervous system, AXON intelligently routes workloads to the right silicon at the right time, prioritizing privacy and local compute.
 
 ## 🚀 Key Features
 
@@ -23,7 +23,7 @@ AXON consists of three primary components:
 ### Agent Modes
 *   **Worker Mode (Linux):** Heavy compute node. Consumes jobs from Redpanda.
 *   **Reporter Mode (Windows):** Detects gaming state (e.g., Steam running) to prevent job routing.
-*   **Edge Mode (Pi):** Lightweight agent for voice/sensors.
+*   **Edge Mode (Edge Hardware):** Lightweight agent for voice/sensors (e.g., Raspberry Pi, Jetson Nano, Orange Pi).
 
 ## 🛠️ Prerequisites
 
