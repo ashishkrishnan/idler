@@ -23,9 +23,9 @@ class Settings(BaseSettings):
     policies: dict
     routing_rules: dict
     topics: dict = {} 
-    sparkplug: dict = {"url": "", "default_os": "ubuntu"}
     infrastructure: dict = {}
     slack_webhook: Optional[str] = None
+
 
     @classmethod
     def load(cls):
@@ -237,14 +237,13 @@ async def submit_job(job_type: str, payload: dict):
                 infra_config = settings.infrastructure.get(preferred, {})
                 
                 if infra_config.get("wake_on_demand"):
-                    # Resolve Wake URL (Specific > Global)
-                    wake_url = infra_config.get("wake_url") or settings.sparkplug.get("url")
+                    # Resolve Wake URL (Must be explicit in infrastructure config)
+                    wake_url = infra_config.get("wake_url")
                     
                     if wake_url:
                         try:
                             # Resolve Params
-                            default_params = {"os": settings.sparkplug.get("default_os", "ubuntu")}
-                            wake_params = infra_config.get("wake_params", default_params)
+                            wake_params = infra_config.get("wake_params", {"os": "ubuntu"})
                             os_type = wake_params.get("os")
                             
                             print(f"⚡ AXON CORE: Waking {preferred} via {wake_url} ({wake_params})...")
@@ -252,6 +251,8 @@ async def submit_job(job_type: str, payload: dict):
                             trigger.wake(os_type=os_type)
                         except Exception as e:
                             print(f"⚠️ Failed to trigger wake: {e}")
+                    else:
+                        print(f"⚠️ Wake requested for {preferred} but no 'wake_url' configured.")
 
             # Queue message anyway (Implicit Fallback)
             # Resolve target topic again in case preferred logic missed it

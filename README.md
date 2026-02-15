@@ -147,30 +147,19 @@ curl -X POST "http://localhost:8000/submit?job_type=JOB_VIDEO" \
 
 AXON can automatically wake up dormant nodes when jobs arrive. This is configured per "Compute Type" in `settings.json`.
 
-### Global Configuration
-Define the default wake-on-lan relay (Sparkplug).
-```json
-{
-  "sparkplug": {
-    "url": "http://192.168.1.50:80",
-    "default_os": "ubuntu"
-  }
-}
-```
-
 ### Infrastructure-Specific Configuration
-You can override wake behavior for specific node types (e.g., wake your Gaming PC for `COMPUTE_HEAVY` jobs, but a different server for `COMPUTE_RENDER`).
+Each node type must explicitly define its wake-on-demand behavior and relay URL.
 
 ```json
 "infrastructure": {
   "COMPUTE_HEAVY": {
     "wake_on_demand": true,
+    "wake_url": "http://192.168.1.50:80",
     "wake_params": { "os": "ubuntu" } 
-    // Uses global sparkplug.url
   },
   "COMPUTE_RENDER": {
     "wake_on_demand": true,
-    "wake_url": "http://render-farm-relay.local", // Custom relay
+    "wake_url": "http://render-farm-relay.local",
     "wake_params": { "os": "windows" }
   }
 }
@@ -180,7 +169,7 @@ You can override wake behavior for specific node types (e.g., wake your Gaming P
 1.  **Job Submitted:** You send a `JOB_VIDEO` (Preferred: `COMPUTE_HEAVY`).
 2.  **Check:** Core sees no `COMPUTE_HEAVY` nodes online.
 3.  **Trigger:** Core looks up `infrastructure.COMPUTE_HEAVY`.
-4.  **Wake:** Core sends `POST /wake?os=ubuntu` to the configured Sparkplug URL.
+4.  **Wake:** Core sends `POST /wake?os=ubuntu` to the configured `wake_url`.
 
 ## 🗄️ Large Data Support (S3/MinIO)
 
