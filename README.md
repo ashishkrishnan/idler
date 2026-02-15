@@ -62,27 +62,43 @@ AXON consists of three primary components:
 To run AXON on multiple machines (e.g., a central server + a gaming PC + a Raspberry Pi):
 
 ### 1. The Core Server (The Spine)
-Run the main stack on your primary server (e.g., Ubuntu/Docker). This hosts the API, Redpanda, and the Router.
-```bash
-# On the Server (IP: 192.168.1.100)
-docker-compose up -d --build axon-core redpanda
-```
+Run the main stack on your primary server (e.g., Ubuntu/Docker). This hosts the API and the Router.
+
+> **Note:** AXON requires an external **Redpanda** (Kafka) instance and optionally an **Ollama** instance. 
+> Configure their IPs in `.env`.
+
+1.  Clone and configure:
+    ```bash
+    cp .env.example .env
+    # Edit .env to set REDPANDA_BROKERS and OLLAMA_URL
+    ```
+2.  Start the Core:
+    ```bash
+    docker-compose up -d --build
+    ```
 
 ### 2. The Remote Agents (The Limbs)
 On your other machines (Gaming PC, Pi), use the `compose.agent.yml` file.
 
 1.  Copy `compose.agent.yml` and the `axon-agent/` directory to the remote machine.
-2.  Edit `compose.agent.yml` to point to your Core Server IP:
+2.  Edit `compose.agent.yml` or set env vars to point to your Core Server and Redpanda:
     ```yaml
     environment:
       - AXON_CORE_URL=http://192.168.1.100:8000
-      - AXON_REDPANDA_BROKERS=192.168.1.100:19092
+      - AXON_REDPANDA_BROKERS=192.168.1.100:9092
       - AXON_MODE=worker # or reporter, edge
     ```
 3.  Start the Agent:
     ```bash
     docker-compose -f compose.agent.yml up -d --build
     ```
+
+### 3. Portainer Deployment
+For easier management, use the provided `portainer-stack.yml`.
+1.  Go to **Stacks** > **Add stack** in Portainer.
+2.  Paste the contents of `portainer-stack.yml`.
+3.  Ensure your images are built and pushed to a registry (e.g., `ghcr.io/...`) or modify the stack to build from Git.
+4.  Define environment variables (`REDPANDA_BROKERS`, etc.) in the stack configuration.
 
 ## ⚙️ Configuration
 
