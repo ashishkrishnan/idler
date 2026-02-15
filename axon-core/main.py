@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     routing_rules: dict
     topics: dict = {} 
     sparkplug: dict = {"url": "", "default_os": "ubuntu"}
+    infrastructure: dict = {}
     slack_webhook: Optional[str] = None
 
     @classmethod
@@ -232,19 +233,30 @@ async def submit_job(job_type: str, payload: dict):
             use_cloud = True
         else:
             # Attempt Wake-on-LAN / Sparkplug if configured
-            if preferred == "COMPUTE_HEAVY" and AxonTrigger:
-                spark_url = settings.sparkplug.get("url")
-                if spark_url:
-                    try:
-                        os_type = settings.sparkplug.get("default_os", "ubuntu")
-                        print(f"⚡ AXON CORE: Initiating wake sequence for Heavy Node ({os_type})...")
-                        trigger = AxonTrigger(spark_url)
-                        trigger.wake(os_type=os_type)
-                    except Exception as e:
-                        print(f"⚠️ Failed to trigger wake: {e}")
+            if AxonTrigger and preferred:
+                infra_config = settings.infrastructure.get(preferred, {})
+                
+                if infra_config.get("wake_on_demand"):
+                    # Resolve Wake URL (Specific > Global)
+                    wake_url = infra_config.get("wake_url") or settings.sparkplug.get("url")
+                    
+                    if wake_url:
+                        try:
+                            # Resolve Params
+                            default_params = {"os": settings.sparkplug.get("default_os", "ubuntu")}
+                            wake_params = infra_config.get("wake_params", default_params)
+                            os_type = wake_params.get("os")
+                            
+                            print(f"⚡ AXON CORE: Waking {preferred} via {wake_url} ({wake_params})...")
+                            trigger = AxonTrigger(wake_url)
+                            trigger.wake(os_type=os_type)
+                        except Exception as e:
+                            print(f"⚠️ Failed to trigger wake: {e}")
 
             # Queue message anyway (Implicit Fallback)
-            target_topic = settings.topics.get("COMPUTE_HEAVY", "jobs-heavy")
+            # Resolve target topic again in case preferred logic missed it
+            if not target_topic:
+                 target_topic = settings.topics.get(preferred, "jobs-heavy")
 
     job_id = f"job-{int(time.time())}"
 
