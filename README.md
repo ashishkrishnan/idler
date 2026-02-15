@@ -145,9 +145,10 @@ curl -X POST "http://localhost:8000/submit?job_type=JOB_VIDEO" \
 
 ## 🔌 Hardware Control (Sparkplug)
 
-AXON can automatically wake up dormant high-performance nodes when a heavy job arrives and no workers are online. It uses `axon-trigger` to interface with a **Sparkplug** relay (ESP32/RPi based WoL gateway).
+AXON can automatically wake up dormant nodes when jobs arrive. This is configured per "Compute Type" in `settings.json`.
 
-### Configuration (`axon-core/settings.json`)
+### Global Configuration
+Define the default wake-on-lan relay (Sparkplug).
 ```json
 {
   "sparkplug": {
@@ -157,11 +158,29 @@ AXON can automatically wake up dormant high-performance nodes when a heavy job a
 }
 ```
 
+### Infrastructure-Specific Configuration
+You can override wake behavior for specific node types (e.g., wake your Gaming PC for `COMPUTE_HEAVY` jobs, but a different server for `COMPUTE_RENDER`).
+
+```json
+"infrastructure": {
+  "COMPUTE_HEAVY": {
+    "wake_on_demand": true,
+    "wake_params": { "os": "ubuntu" } 
+    // Uses global sparkplug.url
+  },
+  "COMPUTE_RENDER": {
+    "wake_on_demand": true,
+    "wake_url": "http://render-farm-relay.local", // Custom relay
+    "wake_params": { "os": "windows" }
+  }
+}
+```
+
 ### Behavior
-1.  **Job Submitted:** You send a `JOB_VIDEO` request.
+1.  **Job Submitted:** You send a `JOB_VIDEO` (Preferred: `COMPUTE_HEAVY`).
 2.  **Check:** Core sees no `COMPUTE_HEAVY` nodes online.
-3.  **Trigger:** Core sends `POST /wake?os=ubuntu` to the Sparkplug URL.
-4.  **Queue:** The job waits in Redpanda until the machine boots and the `axon-worker` starts processing.
+3.  **Trigger:** Core looks up `infrastructure.COMPUTE_HEAVY`.
+4.  **Wake:** Core sends `POST /wake?os=ubuntu` to the configured Sparkplug URL.
 
 ## 🗄️ Large Data Support (S3/MinIO)
 
