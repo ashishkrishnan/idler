@@ -14,25 +14,45 @@ from cloud import CloudAdapter
 class Settings(BaseSettings):
     policies: dict
     routing_rules: dict
-    topics: dict = {
-        "COMPUTE_HEAVY": "jobs-heavy", 
-        "COMPUTE_EDGE": "jobs-edge", 
-        "RESULTS": "jobs-results",
-        "HEARTBEAT": "system-heartbeats"
-    }
+    topics: dict = {} # Loaded from external file
     slack_webhook: Optional[str] = None
 
     @classmethod
     def load(cls):
         try:
+            # Load main settings
             with open("settings.json", "r") as f:
                 data = json.load(f)
+            
+            # Load shared topic config
+            # Try Docker volume path first, then local dev path
+            topic_paths = ["/app/config/topics.json", "../config/topics.json", "config/topics.json"]
+            topics_data = {}
+            for path in topic_paths:
+                if os.path.exists(path):
+                    with open(path, "r") as f:
+                        topics_data = json.load(f).get("topics", {})
+                    break
+            
+            # Merge configs
+            if topics_data:
+                data["topics"] = topics_data
+            elif "topics" not in data:
+                # Default fallback if file missing
+                data["topics"] = {
+                    "COMPUTE_HEAVY": "jobs-heavy", 
+                    "COMPUTE_EDGE": "jobs-edge", 
+                    "RESULTS": "jobs-results",
+                    "HEARTBEAT": "system-heartbeats"
+                }
+
             return cls(**data)
         except FileNotFoundError:
             # Fallback default configuration
             return cls(
                 policies={"global_cloud_offload": False},
-                routing_rules={}
+                routing_rules={},
+                topics={}
             )
 
 settings = Settings.load()

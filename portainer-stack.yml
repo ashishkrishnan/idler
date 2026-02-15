@@ -1,0 +1,35 @@
+services:
+  axon-core:
+    image: ghcr.io/yourusername/axon-core:latest
+    ports:
+      - "8000:8000"
+    environment:
+      - AXON_REDPANDA_BROKERS=${REDPANDA_BROKERS:-192.168.1.100:9092}
+      - AXON_ENV=docker
+    volumes:
+      - ./config/topics.json:/app/config/topics.json
+
+  axon-worker:
+    image: ghcr.io/yourusername/axon-agent:latest
+    environment:
+      - AXON_MODE=worker
+      - AXON_CORE_URL=http://axon-core:8000
+      - AXON_REDPANDA_BROKERS=${REDPANDA_BROKERS:-192.168.1.100:9092}
+      - AXON_OLLAMA_URL=${OLLAMA_URL:-http://192.168.1.100:11434}
+    depends_on:
+      axon-core:
+        condition: service_started
+    volumes:
+      - ./config/topics.json:/app/config/topics.json
+
+  axon-reporter:
+    image: ghcr.io/yourusername/axon-agent:latest
+    environment:
+      - AXON_MODE=reporter
+      - AXON_CORE_URL=http://axon-core:8000
+      - AXON_REDPANDA_BROKERS=${REDPANDA_BROKERS:-192.168.1.100:9092}
+    depends_on:
+      axon-core:
+        condition: service_started
+    volumes:
+      - ./config/topics.json:/app/config/topics.json

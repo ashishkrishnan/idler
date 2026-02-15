@@ -3,6 +3,7 @@ import os
 import sys
 import uuid
 import asyncio
+import json
 
 # Add the current directory to sys.path to ensure local imports work
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
@@ -13,6 +14,18 @@ def get_agent_id():
     # Generate a persistent ID or use MAC address in production
     return f"agent-{uuid.getnode()}"
 
+def load_topics():
+    # Try Docker volume path first, then local dev path
+    topic_paths = ["/app/config/topics.json", "../config/topics.json", "config/topics.json"]
+    for path in topic_paths:
+        if os.path.exists(path):
+            try:
+                with open(path, "r") as f:
+                    return json.load(f).get("topics", {})
+            except:
+                pass
+    return {}
+
 async def main():
     os_type = platform.system()
     hostname = platform.node()
@@ -21,8 +34,11 @@ async def main():
     # Configuration
     core_url = os.getenv("AXON_CORE_URL", "http://localhost:8000")
     redpanda_brokers = os.getenv("AXON_REDPANDA_BROKERS", "localhost:9092")
-    worker_topic = os.getenv("AXON_WORKER_TOPIC", "jobs-heavy")
-    results_topic = os.getenv("AXON_RESULTS_TOPIC", "jobs-results")
+    
+    # Load topics from file, allow env var override
+    topics = load_topics()
+    worker_topic = os.getenv("AXON_WORKER_TOPIC", topics.get("COMPUTE_HEAVY", "jobs-heavy"))
+    results_topic = os.getenv("AXON_RESULTS_TOPIC", topics.get("RESULTS", "jobs-results"))
 
     print(f"AXON Agent starting on {hostname} ({os_type})...")
     print(f"Core URL: {core_url}")
