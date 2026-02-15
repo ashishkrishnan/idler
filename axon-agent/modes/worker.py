@@ -7,6 +7,8 @@ import requests
 import aiohttp
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 from llm import OllamaClient
+from data_loader import DataLoader
+import base64
 
 class WorkerMode:
     def __init__(self, agent_id, broker_url, core_url=None, topic=None, result_topic=None):
@@ -19,6 +21,7 @@ class WorkerMode:
         self.hostname = socket.gethostname()
         self.producer = None
         self.llm = OllamaClient(self.ollama_url)
+        self.data_loader = DataLoader()
 
     async def send_heartbeat(self):
         """Periodically send heartbeat to Core via Kafka"""
@@ -56,8 +59,14 @@ class WorkerMode:
         
         result = None
         
+        # Hydrate Data (S3/URL)
+        file_bytes = await self.data_loader.fetch(payload)
+        
         # --- JOB EXECUTION LOGIC ---
         if job_type == "JOB_VIDEO":
+            if file_bytes:
+                # In real scenario, write bytes to temp file and pass path to renderer
+                print(f"[{self.agent_id}] 🎬 Loaded {len(file_bytes)} bytes for rendering")
             await asyncio.sleep(5) # Simulate render time
             result = "video_rendered.mp4"
             
@@ -68,13 +77,19 @@ class WorkerMode:
             
         elif job_type == "JOB_VISION":
             print(f"[{self.agent_id}] 👁️ Analyzing Image (LLaVA)...")
-            image_b64 = payload.get("image")
+            # Prefer hydrated data, fallback to payload image
+            image_b64 = None
+            if file_bytes:
+                image_b64 = base64.b64encode(file_bytes).decode('utf-8')
+            else:
+                image_b64 = payload.get("image")
+            
             prompt = payload.get("prompt", "Describe this image")
             
             if image_b64:
                 result = await self.llm.analyze_image(image_b64, prompt, model="llava")
             else:
-                result = "Error: No image provided in payload"
+                result = "Error: No image provided in payload or failed to fetch"
                 
         else:
             await asyncio.sleep(1)

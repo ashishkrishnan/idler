@@ -18,6 +18,10 @@ services:
       - AXON_CORE_URL=http://axon-core:8000
       - AXON_REDPANDA_BROKERS=${REDPANDA_BROKERS:-192.168.1.100:9092}
       - AXON_OLLAMA_URL=${OLLAMA_URL:-http://192.168.1.100:11434}
+      - AXON_S3_ENDPOINT=${AXON_S3_ENDPOINT}
+      - AXON_S3_ACCESS_KEY=${AXON_S3_ACCESS_KEY}
+      - AXON_S3_SECRET_KEY=${AXON_S3_SECRET_KEY}
+      - AXON_S3_BUCKET=${AXON_S3_BUCKET}
     depends_on:
       axon-core:
         condition: service_started
