@@ -143,6 +143,39 @@ curl -X POST "http://localhost:8000/submit?job_type=JOB_VIDEO" \
   -d '{}'
 ```
 
+## 🗄️ Large Data Support (S3/MinIO)
+
+AXON supports processing large files (images, videos) by fetching them directly from S3-compatible storage (MinIO) or HTTP URLs, avoiding API payload limits.
+
+### Configuration
+Set these variables in `.env` or `docker-compose.yml`:
+```bash
+AXON_S3_ENDPOINT=http://192.168.1.100:9000
+AXON_S3_ACCESS_KEY=minioadmin
+AXON_S3_SECRET_KEY=minioadmin
+AXON_S3_BUCKET=axon-data
+```
+
+### Example: Analyze Image from MinIO
+```bash
+curl -X POST "http://localhost:8000/submit?job_type=JOB_VISION" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "Describe this architectural diagram",
+    "bucket_path": "blueprints/project_omega.png" 
+  }'
+```
+
+### Example: Analyze Image from URL
+```bash
+curl -X POST "http://localhost:8000/submit?job_type=JOB_VISION" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "What landmark is this?",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/e/e6/Paris_Night.jpg"
+  }'
+```
+
 ## ⚙️ Configuration
 
 ### Environment Variables
