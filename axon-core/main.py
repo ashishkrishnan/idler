@@ -14,6 +14,7 @@ from cloud import CloudAdapter
 class Settings(BaseSettings):
     policies: dict
     routing_rules: dict
+    topics: dict = {"COMPUTE_HEAVY": "jobs-heavy", "COMPUTE_EDGE": "jobs-edge", "RESULTS": "jobs-results"}
     slack_webhook: Optional[str] = None
 
     @classmethod
@@ -144,10 +145,15 @@ async def submit_job(job_type: str, payload: dict):
                 
     # 3. Decision Logic
     if preferred_available:
-        if preferred == "COMPUTE_HEAVY":
-            target_topic = "jobs-heavy"
-        elif preferred == "COMPUTE_EDGE":
-            target_topic = "jobs-edge"
+        # Resolve topic from settings
+        target_topic = settings.topics.get(preferred)
+        
+        # Fallback for hardcoded defaults if config is missing
+        if not target_topic:
+            if preferred == "COMPUTE_HEAVY":
+                target_topic = "jobs-heavy"
+            elif preferred == "COMPUTE_EDGE":
+                target_topic = "jobs-edge"
     else:
         # Preferred failed, check fallback
         if "COMPUTE_CLOUD" in fallback:
@@ -155,8 +161,7 @@ async def submit_job(job_type: str, payload: dict):
         else:
             # No cloud fallback, just queue it anyway or error?
             # Architecture says: "Implicit Fallback: Queue"
-            # So if cloud not enabled, queue to heavy/default.
-            target_topic = "jobs-heavy" 
+            target_topic = settings.topics.get("COMPUTE_HEAVY", "jobs-heavy")
 
     job_id = f"job-{int(time.time())}"
 

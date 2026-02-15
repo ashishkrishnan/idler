@@ -9,12 +9,13 @@ from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
 from llm import OllamaClient
 
 class WorkerMode:
-    def __init__(self, agent_id, broker_url, core_url=None):
+    def __init__(self, agent_id, broker_url, core_url=None, topic=None, result_topic=None):
         self.agent_id = agent_id
         self.broker_url = broker_url
         self.core_url = core_url or "http://axon-core:8000"
         self.ollama_url = os.getenv("AXON_OLLAMA_URL", "http://localhost:11434")
-        self.topic = "jobs-heavy"
+        self.topic = topic or "jobs-heavy"
+        self.result_topic = result_topic or "jobs-results"
         self.hostname = socket.gethostname()
         self.producer = None
         self.llm = OllamaClient(self.ollama_url)
@@ -85,7 +86,7 @@ class WorkerMode:
                     "result": result,
                     "worker_id": self.agent_id
                 }
-                await self.producer.send_and_wait("jobs-results", json.dumps(message).encode('utf-8'))
+                await self.producer.send_and_wait(self.result_topic, json.dumps(message).encode('utf-8'))
             except Exception as e:
                 print(f"[{self.agent_id}] Failed to send result: {e}")
 

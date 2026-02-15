@@ -21,6 +21,8 @@ async def main():
     # Configuration
     core_url = os.getenv("AXON_CORE_URL", "http://localhost:8000")
     redpanda_brokers = os.getenv("AXON_REDPANDA_BROKERS", "localhost:9092")
+    worker_topic = os.getenv("AXON_WORKER_TOPIC", "jobs-heavy")
+    results_topic = os.getenv("AXON_RESULTS_TOPIC", "jobs-results")
 
     print(f"AXON Agent starting on {hostname} ({os_type})...")
     print(f"Core URL: {core_url}")
@@ -46,7 +48,7 @@ async def main():
     if mode == "reporter":
         agent = ReporterMode(agent_id, core_url)
     elif mode == "worker":
-        agent = WorkerMode(agent_id, redpanda_brokers, core_url)
+        agent = WorkerMode(agent_id, redpanda_brokers, core_url, worker_topic, results_topic)
     elif mode == "edge":
         agent = EdgeMode(agent_id, core_url)
     else:
