@@ -100,6 +100,49 @@ For easier management, use the provided `portainer-stack.yml`.
 3.  Ensure your images are built and pushed to a registry (e.g., `ghcr.io/...`) or modify the stack to build from Git.
 4.  Define environment variables (`REDPANDA_BROKERS`, etc.) in the stack configuration.
 
+## 📡 API Usage
+
+The Core exposes a REST API at `http://localhost:8000`.
+
+### 1. Check System Status
+```bash
+curl http://localhost:8000/
+# Output: {"status": "online", "system": "AXON Orchestrator"}
+```
+
+### 2. List Active Nodes
+View all registered agents (Worker, Reporter, Edge).
+```bash
+curl http://localhost:8000/nodes
+```
+
+### 3. Submit a Coding Job (Text Generation)
+Routes to a **Heavy** node (Worker) to run `llama3`.
+```bash
+curl -X POST "http://localhost:8000/submit?job_type=JOB_CODE" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "Write a Python function to calculate Fibonacci numbers"}'
+```
+
+### 4. Submit a Vision Job (Image Analysis)
+Routes to a **Heavy** node to run `llava`. Requires a Base64 encoded image.
+```bash
+# Example: Sending a base64 encoded image
+curl -X POST "http://localhost:8000/submit?job_type=JOB_VISION" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "What is in this image?",
+    "image": "iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAYAAACNbyblAAAAHElEQVQI12P4//8/w38GIAXDIBKE0DHxgljNBAAO9TXL0Y4OHwAAAABJRU5ErkJggg=="
+  }'
+```
+
+### 5. Submit a Rendering Job (Simulation)
+Routes to a **Heavy** node for simulated video processing.
+```bash
+curl -X POST "http://localhost:8000/submit?job_type=JOB_VIDEO" \
+  -d '{}'
+```
+
 ## ⚙️ Configuration
 
 ### Environment Variables
