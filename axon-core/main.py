@@ -77,6 +77,11 @@ cloud_adapter = CloudAdapter()
 producer: Optional[AIOKafkaProducer] = None
 REDPANDA_BROKERS = os.getenv("AXON_REDPANDA_BROKERS", "localhost:9092")
 
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
+
+scheduler = AsyncIOScheduler()
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup: Connect to Redpanda
@@ -109,10 +114,15 @@ async def lifespan(app: FastAPI):
     
     # Start Heartbeat Consumer Task
     consumer_task = asyncio.create_task(consume_heartbeats())
+    
+    # Start Scheduler
+    scheduler.start()
+    print("AXON Core: Job Scheduler Started")
             
     yield
     
     # Shutdown
+    scheduler.shutdown()
     consumer_task.cancel()
     try:
         await consumer_task
@@ -301,6 +311,30 @@ async def submit_job(job_type: str, payload: dict):
         if settings.slack_webhook:
             requests.post(settings.slack_webhook, json={"text": f"🚨 AXON ALERT: {alert}"})
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/schedule")
+async def schedule_job(job_type: str, payload: dict, cron: str):
+    """
+    Schedule a recurring job using cron syntax.
+    Example cron: "0 9 * * *" (Every day at 9 AM)
+    """
+    try:
+        job_id = f"scheduled-{job_type}-{int(time.time())}"
+        
+        # Define the task wrapper
+        async def scheduled_task():
+            print(f"⏰ Executing scheduled job: {job_id}")
+            # Re-use existing submission logic
+            # Note: We call submit_job directly, which is an async API handler.
+            # In a real app, we'd extract the logic to a service function.
+            # Here we mock the behavior or call the function if possible.
+            await submit_job(job_type, payload)
+
+        scheduler.add_job(scheduled_task, CronTrigger.from_crontab(cron), id=job_id)
+        return {"status": "scheduled", "job_id": job_id, "cron": cron}
+        
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid schedule: {e}")
 
 if __name__ == "__main__":
     import uvicorn

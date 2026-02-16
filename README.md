@@ -143,6 +143,18 @@ curl -X POST "http://localhost:8000/submit?job_type=JOB_VIDEO" \
   -d '{}'
 ```
 
+### 6. Schedule a Recurring Job
+Automate tasks using Cron syntax.
+```bash
+# Example: Run a vision analysis every day at 8 AM
+curl -X POST "http://localhost:8000/schedule?job_type=JOB_VISION&cron=0%208%20*%20*%20*" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "Check security camera feed",
+    "bucket_path": "security/cam01_latest.jpg"
+  }'
+```
+
 ## 🔌 Hardware Control (Sparkplug)
 
 AXON can automatically wake up dormant nodes when jobs arrive. This is configured per "Compute Type" in `settings.json`.
