@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: axon-config
+  namespace: axon
+data:
+  topics.json: |
+    {
+      "topics": {
+        "COMPUTE_HEAVY": "jobs-heavy",
+        "COMPUTE_EDGE": "jobs-edge",
+        "RESULTS": "jobs-results",
+        "HEARTBEAT": "system-heartbeats"
+      }
+    }
+  settings.json: |
+    {
+      "policies": {
+        "global_cloud_offload": false,
+        "gaming_mode_behavior": "queue"
+      },
+      "topics": {
+        "COMPUTE_HEAVY": "jobs-heavy",
+        "COMPUTE_EDGE": "jobs-edge",
+        "RESULTS": "jobs-results",
+        "HEARTBEAT": "system-heartbeats"
+      },
+      "infrastructure": {
+        "COMPUTE_HEAVY": {
+          "wake_on_demand": true,
+          "wake_url": "http://192.168.1.50:80",
+          "wake_params": { "os": "ubuntu" }
+        }
+      },
+      "routing_rules": {
+        "code": { "preferred": "COMPUTE_HEAVY", "fallback": ["COMPUTE_CLOUD"] },
+        "video": { "preferred": "COMPUTE_HEAVY", "fallback": [] }
+      }
+    }

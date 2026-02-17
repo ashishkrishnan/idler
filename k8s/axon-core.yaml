@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: axon-core
+  namespace: axon
+  labels:
+    app: axon-core
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: axon-core
+  template:
+    metadata:
+      labels:
+        app: axon-core
+    spec:
+      containers:
+      - name: axon-core
+        image: ghcr.io/yourusername/axon-core:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8000
+        env:
+        - name: AXON_REDPANDA_BROKERS
+          value: "redpanda:9092" # Assumes Redpanda Service in K8s, or ExternalName
+        volumeMounts:
+        - name: config-volume
+          mountPath: /app/config/topics.json
+          subPath: topics.json
+        - name: config-volume
+          mountPath: /app/settings.json
+          subPath: settings.json
+      volumes:
+      - name: config-volume
+        configMap:
+          name: axon-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: axon-core
+  namespace: axon
+spec:
+  selector:
+    app: axon-core
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 8000
+  type: LoadBalancer # Or ClusterIP if using Ingress
