@@ -1,5 +1,5 @@
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from fastapi import FastAPI, HTTPException, Query, Body
+from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings
 import json
 import os
@@ -10,9 +10,12 @@ import sys
 sys.path.append("/app/axon-trigger") # Ensure trigger is importable in Docker
 
 from aiokafka import AIOKafkaProducer, AIOKafkaConsumer
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
 import asyncio
 import requests
 from cloud import CloudAdapter
+
 try:
     from interface import AxonTrigger
 except ImportError:
@@ -35,7 +38,6 @@ class Settings(BaseSettings):
                 data = json.load(f)
             
             # Load templates
-            # Try Docker volume path first, then local dev path
             template_paths = ["/app/templates.json", "templates.json"]
             for path in template_paths:
                 if os.path.exists(path):
@@ -44,8 +46,6 @@ class Settings(BaseSettings):
                     break
             
             # Load shared topic config
-
-            # Try Docker volume path first, then local dev path
             topic_paths = ["/app/config/topics.json", "../config/topics.json", "config/topics.json"]
             topics_data = {}
             for path in topic_paths:
@@ -86,9 +86,6 @@ cloud_adapter = CloudAdapter()
 # Kafka Producer
 producer: Optional[AIOKafkaProducer] = None
 REDPANDA_BROKERS = os.getenv("AXON_REDPANDA_BROKERS", "localhost:9092")
-
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from apscheduler.triggers.cron import CronTrigger
 
 scheduler = AsyncIOScheduler()
 
@@ -161,7 +158,6 @@ async def consume_heartbeats():
                 if agent_id:
                     node_registry[agent_id] = payload
                     node_registry[agent_id]['last_seen'] = time.time()
-                    # print(f"❤️ Heartbeat from {agent_id}") # Debug only
             except Exception as e:
                 print(f"Error processing heartbeat: {e}")
     except asyncio.CancelledError:
@@ -171,7 +167,12 @@ async def consume_heartbeats():
     finally:
         await consumer.stop()
 
-app = FastAPI(title="AXON Core", lifespan=lifespan)
+app = FastAPI(
+    title="AXON Core", 
+    description="Distributed AI Job Orchestrator for Home Labs",
+    version="1.0.0",
+    lifespan=lifespan
+)
 
 class HeartbeatModel(BaseModel):
     id: str
@@ -181,16 +182,24 @@ class HeartbeatModel(BaseModel):
     mode: Optional[str] = "unknown"
     stats: Optional[Dict[str, Any]] = None
 
-@app.get("/")
+class JobResponse(BaseModel):
+    status: str
+    job_id: str
+    target_topic: Optional[str] = None
+    executor: Optional[str] = None
+    result: Optional[Any] = None
+
+@app.get("/", summary="System Health", tags=["System"])
 async def root():
     return {"status": "online", "system": "AXON Orchestrator"}
 
-@app.get("/config")
+@app.get("/config", summary="Get Configuration", tags=["System"])
 async def get_config():
     return settings.model_dump()
 
-@app.get("/nodes")
+@app.get("/nodes", summary="List Active Nodes", tags=["System"])
 async def get_nodes():
+    """List all agents currently sending heartbeats."""
     current_time = time.time()
     active_nodes = {
         k: v for k, v in node_registry.items() 
@@ -198,160 +207,151 @@ async def get_nodes():
     }
     return active_nodes
 
-# Legacy endpoint - keeping it for now until full agent migration, but logic is duplicated
-@app.post("/heartbeat")
+@app.post("/heartbeat", include_in_schema=False)
 async def receive_heartbeat(heartbeat: HeartbeatModel):
     node_registry[heartbeat.id] = heartbeat.dict()
     node_registry[heartbeat.id]['last_seen'] = time.time()
     return {"status": "acknowledged"}
 
-@app.post("/submit")
-async def submit_job(job_type: str = None, payload: dict = {}, template_id: str = None):
-    # Ensure payload is a dict (FastAPI might pass None if body is missing/null)
-    if payload is None:
-        payload = {}
-
-    # 1. Load Template (if any)
-    if template_id:
-        template = settings.templates.get(template_id)
-        if not template:
-            raise HTTPException(status_code=404, detail=f"Template '{template_id}' not found")
-        
-        # Merge Template Data
-        job_type = job_type or template.get("job_type")
-        
-        # Merge payload
-        base_payload = template.get("payload", {})
-        if isinstance(base_payload, dict):
-            base_payload = base_payload.copy()
-            if payload:
-                base_payload.update(payload)
-            payload = base_payload
-
-    if not job_type:
-        raise HTTPException(status_code=400, detail="job_type is required (or a valid template_id)")
-
-
-    if not producer:
-        # If Kafka is down, force cloud fallback if allowed?
-        # For now, stick to original logic: error if messaging unavailable
-        pass
-
-    # 1. Determine Preferred vs Fallback
-    routing = settings.routing_rules.get(job_type, {})
-    preferred = routing.get("preferred")
-    fallback = routing.get("fallback", [])
+@app.post("/submit", response_model=JobResponse, summary="Submit Job", tags=["Jobs"])
+async def submit_job(
+    job_type: Optional[str] = Query(None, description="Type of job (e.g. JOB_CODE, JOB_VISION)"),
+    template_id: Optional[str] = Query(None, description="Predefined template ID"),
+    payload: Dict[str, Any] = Body(default={}, description="Job parameters (prompt, s3_key, etc)")
+):
+    """
+    Submit a job for execution.
     
-    target_topic = None
-    use_cloud = False
-    
-    # 2. Check Node Availability for Preferred
-    # Mapping: COMPUTE_HEAVY -> mode="worker", COMPUTE_EDGE -> mode="edge"
-    # This is a simplification. Real world would use tags.
-    preferred_available = False
-    if preferred == "COMPUTE_HEAVY":
-        # Check if any worker is online
-        for node in node_registry.values():
-            if node.get("mode") == "worker" and time.time() - node.get("last_seen", 0) < 60:
-                preferred_available = True
-                break
-    elif preferred == "COMPUTE_EDGE":
-        for node in node_registry.values():
-            if node.get("mode") == "edge" and time.time() - node.get("last_seen", 0) < 60:
-                preferred_available = True
-                break
-                
-    # 3. Decision Logic
-    if preferred_available:
-        # Resolve topic from settings
-        target_topic = settings.topics.get(preferred)
-        
-        # Fallback for hardcoded defaults if config is missing
-        if not target_topic:
-            if preferred == "COMPUTE_HEAVY":
-                target_topic = "jobs-heavy"
-            elif preferred == "COMPUTE_EDGE":
-                target_topic = "jobs-edge"
-    else:
-        # Preferred failed, check fallback
-        if "COMPUTE_CLOUD" in fallback:
-            use_cloud = True
-        else:
-            # Attempt Wake-on-LAN / Sparkplug if configured
-            if AxonTrigger and preferred:
-                infra_config = settings.infrastructure.get(preferred, {})
-                
-                if infra_config.get("wake_on_demand"):
-                    # Resolve Wake URL (Must be explicit in infrastructure config)
-                    wake_url = infra_config.get("wake_url")
-                    
-                    if wake_url:
-                        try:
-                            # Resolve Params
-                            wake_params = infra_config.get("wake_params", {"os": "ubuntu"})
-                            os_type = wake_params.get("os")
-                            
-                            print(f"⚡ AXON CORE: Waking {preferred} via {wake_url} ({wake_params})...")
-                            trigger = AxonTrigger(wake_url)
-                            trigger.wake(os_type=os_type)
-                        except Exception as e:
-                            print(f"⚠️ Failed to trigger wake: {e}")
-                    else:
-                        print(f"⚠️ Wake requested for {preferred} but no 'wake_url' configured.")
-
-            # Queue message anyway (Implicit Fallback)
-            # Resolve target topic again in case preferred logic missed it
-            if not target_topic:
-                 target_topic = settings.topics.get(preferred, "jobs-heavy")
-
-    job_id = f"job-{int(time.time())}"
-
-    # 4. Execution
-    if use_cloud:
-        try:
-            # We assume payload has 'prompt' for now
-            prompt = payload.get("prompt", "Describe this.")
-            result = await cloud_adapter.generate("openai", prompt)
-            return {
-                "status": "completed", 
-                "job_id": job_id, 
-                "executor": "COMPUTE_CLOUD",
-                "result": result
-            }
-        except Exception as e:
-            alert = f"Cloud execution failed: {e}"
-            print(alert)
-            if settings.slack_webhook:
-                requests.post(settings.slack_webhook, json={"text": alert})
-            raise HTTPException(status_code=500, detail=alert)
-
-    if not producer:
-        alert = "Messaging system unavailable"
-        if settings.slack_webhook:
-            requests.post(settings.slack_webhook, json={"text": f"🚨 AXON ALERT: {alert}"})
-        raise HTTPException(status_code=503, detail=alert)
-        
-    message = {
-        "id": job_id,
-        "type": job_type,
-        "payload": payload,
-        "submitted_at": time.time()
-    }
-    
+    - **job_type**: Required unless template_id is provided.
+    - **template_id**: Loads defaults from templates.json.
+    - **payload**: Merged with template payload.
+    """
     try:
-        await producer.send_and_wait(target_topic, json.dumps(message).encode('utf-8'))
-        return {"status": "queued", "job_id": job_id, "target_topic": target_topic}
-    except Exception as e:
-        alert = f"Failed to queue job: {e}"
-        if settings.slack_webhook:
-            requests.post(settings.slack_webhook, json={"text": f"🚨 AXON ALERT: {alert}"})
-        raise HTTPException(status_code=500, detail=str(e))
+        # Ensure payload is a dict
+        if payload is None:
+            payload = {}
 
-@app.post("/schedule")
-async def schedule_job(cron: str, job_type: str = None, payload: dict = {}, template_id: str = None):
+        # 1. Load Template (if any)
+        if template_id:
+            template = settings.templates.get(template_id)
+            if not template:
+                raise HTTPException(status_code=404, detail=f"Template '{template_id}' not found")
+            
+            # Merge Template Data
+            job_type = job_type or template.get("job_type")
+            
+            # Merge payload
+            base_payload = template.get("payload", {})
+            if isinstance(base_payload, dict):
+                base_payload = base_payload.copy()
+                if payload:
+                    base_payload.update(payload)
+                payload = base_payload
+
+        if not job_type:
+            raise HTTPException(status_code=400, detail="job_type is required (or a valid template_id)")
+
+        if not producer:
+            alert = "Messaging system unavailable"
+            if settings.slack_webhook:
+                requests.post(settings.slack_webhook, json={"text": f"🚨 AXON ALERT: {alert}"})
+            raise HTTPException(status_code=503, detail=alert)
+            
+        # 1. Determine Preferred vs Fallback
+        routing = settings.routing_rules.get(job_type, {})
+        preferred = routing.get("preferred")
+        fallback = routing.get("fallback", [])
+        
+        target_topic = None
+        use_cloud = False
+        
+        # 2. Check Node Availability
+        preferred_available = False
+        if preferred == "COMPUTE_HEAVY":
+            for node in node_registry.values():
+                if node.get("mode") == "worker" and time.time() - node.get("last_seen", 0) < 60:
+                    preferred_available = True
+                    break
+        elif preferred == "COMPUTE_EDGE":
+            for node in node_registry.values():
+                if node.get("mode") == "edge" and time.time() - node.get("last_seen", 0) < 60:
+                    preferred_available = True
+                    break
+
+        if preferred_available:
+            target_topic = settings.topics.get(preferred)
+            if not target_topic:
+                if preferred == "COMPUTE_HEAVY": target_topic = "jobs-heavy"
+                elif preferred == "COMPUTE_EDGE": target_topic = "jobs-edge"
+        else:
+            if "COMPUTE_CLOUD" in fallback:
+                use_cloud = True
+            else:
+                if AxonTrigger and preferred:
+                    infra_config = settings.infrastructure.get(preferred, {})
+                    if infra_config.get("wake_on_demand"):
+                        wake_url = infra_config.get("wake_url")
+                        if wake_url:
+                            try:
+                                wake_params = infra_config.get("wake_params", {"os": "ubuntu"})
+                                os_type = wake_params.get("os")
+                                print(f"⚡ AXON CORE: Waking {preferred} via {wake_url}...")
+                                # In real world, use loop.run_in_executor to not block
+                                trigger = AxonTrigger(wake_url)
+                                trigger.wake(os_type=os_type)
+                            except Exception as e:
+                                print(f"⚠️ Failed to trigger wake: {e}")
+                
+                if not target_topic:
+                     target_topic = settings.topics.get(preferred, "jobs-heavy")
+
+        job_id = f"job-{int(time.time())}"
+
+        if use_cloud:
+            try:
+                prompt = payload.get("prompt", "Describe this.")
+                result = await cloud_adapter.generate("openai", prompt)
+                return {"status": "completed", "job_id": job_id, "executor": "COMPUTE_CLOUD", "result": result}
+            except Exception as e:
+                alert = f"Cloud execution failed: {e}"
+                print(alert)
+                if settings.slack_webhook:
+                    requests.post(settings.slack_webhook, json={"text": alert})
+                raise HTTPException(status_code=500, detail=alert)
+
+        message = {
+            "id": job_id,
+            "type": job_type,
+            "payload": payload,
+            "submitted_at": time.time()
+        }
+        
+        try:
+            await producer.send_and_wait(target_topic, json.dumps(message).encode('utf-8'))
+            return {"status": "queued", "job_id": job_id, "target_topic": target_topic}
+        except Exception as e:
+            alert = f"Failed to queue job: {e}"
+            if settings.slack_webhook:
+                requests.post(settings.slack_webhook, json={"text": f"🚨 AXON ALERT: {alert}"})
+            raise HTTPException(status_code=500, detail=str(e))
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"CRITICAL ERROR in submit_job: {e}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=f"Internal Error: {str(e)}")
+
+@app.post("/schedule", summary="Schedule Job", tags=["Jobs"])
+async def schedule_job(
+    cron: str = Query(..., description="Cron expression (e.g. '0 9 * * *')"),
+    job_type: Optional[str] = Query(None, description="Type of job"),
+    template_id: Optional[str] = Query(None, description="Predefined template ID"),
+    payload: Dict[str, Any] = Body(default={}, description="Job payload")
+):
     """
     Schedule a recurring job using cron syntax.
-    Example cron: "0 9 * * *" (Every day at 9 AM)
     """
     try:
         job_id = f"scheduled-{template_id or job_type}-{int(time.time())}"
@@ -359,11 +359,7 @@ async def schedule_job(cron: str, job_type: str = None, payload: dict = {}, temp
         # Define the task wrapper
         async def scheduled_task():
             print(f"⏰ Executing scheduled job: {job_id}")
-            # Re-use existing submission logic
-            # Note: We call submit_job directly, which is an async API handler.
-            # In a real app, we'd extract the logic to a service function.
-            # Here we mock the behavior or call the function if possible.
-            await submit_job(job_type, payload, template_id)
+            await submit_job(job_type, template_id=template_id, payload=payload)
 
         scheduler.add_job(scheduled_task, CronTrigger.from_crontab(cron), id=job_id)
         return {"status": "scheduled", "job_id": job_id, "cron": cron}
