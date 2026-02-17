@@ -61,6 +61,7 @@ class EdgeMode:
                 "os": "linux-arm",
                 "hostname": self.hostname,
                 "status": "STATE_LISTENING",
+                "mode": "edge",
                 "stats": stats
             }
             

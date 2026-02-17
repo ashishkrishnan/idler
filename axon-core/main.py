@@ -24,8 +24,8 @@ class Settings(BaseSettings):
     routing_rules: dict
     topics: dict = {} 
     infrastructure: dict = {}
+    templates: dict = {}
     slack_webhook: Optional[str] = None
-
 
     @classmethod
     def load(cls):
@@ -34,7 +34,17 @@ class Settings(BaseSettings):
             with open("settings.json", "r") as f:
                 data = json.load(f)
             
+            # Load templates
+            # Try Docker volume path first, then local dev path
+            template_paths = ["/app/templates.json", "templates.json"]
+            for path in template_paths:
+                if os.path.exists(path):
+                    with open(path, "r") as f:
+                        data["templates"] = json.load(f)
+                    break
+            
             # Load shared topic config
+
             # Try Docker volume path first, then local dev path
             topic_paths = ["/app/config/topics.json", "../config/topics.json", "config/topics.json"]
             topics_data = {}
@@ -197,6 +207,10 @@ async def receive_heartbeat(heartbeat: HeartbeatModel):
 
 @app.post("/submit")
 async def submit_job(job_type: str = None, payload: dict = {}, template_id: str = None):
+    # Ensure payload is a dict (FastAPI might pass None if body is missing/null)
+    if payload is None:
+        payload = {}
+
     # 1. Load Template (if any)
     if template_id:
         template = settings.templates.get(template_id)
@@ -204,16 +218,19 @@ async def submit_job(job_type: str = None, payload: dict = {}, template_id: str 
             raise HTTPException(status_code=404, detail=f"Template '{template_id}' not found")
         
         # Merge Template Data
-        # Explicit params override template params
         job_type = job_type or template.get("job_type")
         
-        # Merge payload: request payload overwrites template payload
-        base_payload = template.get("payload", {}).copy()
-        base_payload.update(payload)
-        payload = base_payload
+        # Merge payload
+        base_payload = template.get("payload", {})
+        if isinstance(base_payload, dict):
+            base_payload = base_payload.copy()
+            if payload:
+                base_payload.update(payload)
+            payload = base_payload
 
     if not job_type:
         raise HTTPException(status_code=400, detail="job_type is required (or a valid template_id)")
+
 
     if not producer:
         # If Kafka is down, force cloud fallback if allowed?

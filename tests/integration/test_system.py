@@ -23,9 +23,13 @@ def test_stack():
     
     # 2. Wait for services
     print("⏳ Waiting for services to stabilize...")
-    time.sleep(15) # Give containers time to initialize
+    time.sleep(15) 
     
     yield
+    
+    # Debug: Print logs if failed
+    print("📜 AXON CORE LOGS:")
+    subprocess.run(["docker", "logs", "integration-axon-core-1"])
     
     # 3. Teardown
     print("🧹 Tearing down Test Stack...")
@@ -125,6 +129,10 @@ def test_job_templates(test_stack):
     print("🧪 Testing Job Templates...")
     # Submit using the 'hello_world' template defined in templates.json
     resp = requests.post(f"{CORE_URL}/submit?template_id=hello_world")
+    
+    if resp.status_code != 200:
+        print(f"❌ Template Job Failed: {resp.status_code} - {resp.text}")
+        
     assert resp.status_code == 200
     
     # Verify it resolved to JOB_CODE and executed
