@@ -3,14 +3,11 @@ from fastapi.testclient import TestClient
 import time
 
 # Import app from axon-core/main.py
-# The sys.path is updated in conftest.py, but we need to ensure it's picked up here.
-# We might need to rely on conftest running first, but imports happen at top level.
-# Safer to import inside functions or use a fixture that returns the app, 
-# but for simplicity let's assume conftest runs or we add path here too.
-
 import sys
 import os
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../axon-core")))
+# Correctly navigate to project root from tests/unit/
+project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(project_root, "axon-core"))
 
 from main import app, node_registry
 

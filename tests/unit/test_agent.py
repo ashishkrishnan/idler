@@ -3,7 +3,10 @@ import sys
 import os
 from unittest.mock import MagicMock
 
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../axon-agent")))
+# Add src directories to path
+# Correctly navigate to project root from tests/unit/
+project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.insert(0, os.path.join(project_root, "axon-agent"))
 
 from modes import ReporterMode, WorkerMode, EdgeMode
 

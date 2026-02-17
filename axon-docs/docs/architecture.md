@@ -113,26 +113,40 @@ This is the abstraction layer for physical world interactions.
 
 **Role:**
 
-* Wraps the **Sparkplug API**.  
-* Standardizes Wake-on-LAN (WoL) calls.  
-* Provides a clean Python Interface for axon-core.
+* IP-based interface for hardware controllers (Sparkplug, custom ESP32, etc.)
+* Standardizes Wake-on-LAN (WoL) calls as fallback
+* Provides a clean Python Interface for axon-core
+
+**Configuration (settings.json):**
+
+```json
+{
+  "infrastructure": {
+    "COMPUTE_HEAVY": {
+      "wake_on_demand": true,
+      "wake_endpoint": "http://192.168.1.50:80/wake",
+      "shutdown_endpoint": "http://192.168.1.50:80/shutdown",
+      "wake_params": { "os": "ubuntu" }
+    }
+  }
+}
+```
 
 **Code Example (axon-trigger/interface.py):**
 
 Python
 
 class AxonTrigger:  
-    def \_\_init\_\_(self, sparkplug\_url):  
-        self.url \= sparkplug\_url
+    def \_\_init\_\_(self, wake\_endpoint: str, shutdown\_endpoint: Optional\[str\] = None, wake\_params: Optional\[dict\] = None)
 
-    def wake\_node(self, node\_id: str):  
-        """  
-        Abstracts the physical act of waking a machine.  
-        1\. Checks if Sparkplug is alive.  
-        2\. Sends the specific payload for that node.  
-        """  
-        print(f"⚡ AXON TRIGGER: Waking {node\_id} via Sparkplug...")  
-        requests.post(f"{self.url}/wake", json={"target": node\_id})
+    def wake(self, os\_type: str = None, strategy: str = None, force: bool = False):  
+        """Trigger wake via HTTP endpoint"""
+
+    def shutdown(self):  
+        """Trigger shutdown via HTTP endpoint"""
+
+    def wake\_on\_lan(self, mac\_address: str):  
+        """Legacy WoL fallback"""
 
 ## ---
 

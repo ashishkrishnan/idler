@@ -290,14 +290,17 @@ async def submit_job(
                 if AxonTrigger and preferred:
                     infra_config = settings.infrastructure.get(preferred, {})
                     if infra_config.get("wake_on_demand"):
-                        wake_url = infra_config.get("wake_url")
-                        if wake_url:
+                        wake_endpoint = infra_config.get("wake_endpoint")
+                        if wake_endpoint:
                             try:
-                                wake_params = infra_config.get("wake_params", {"os": "ubuntu"})
-                                os_type = wake_params.get("os")
-                                print(f"⚡ AXON CORE: Waking {preferred} via {wake_url}...")
-                                # In real world, use loop.run_in_executor to not block
-                                trigger = AxonTrigger(wake_url)
+                                wake_params = infra_config.get("wake_params", {})
+                                os_type = wake_params.pop("os", None)
+                                print(f"⚡ AXON CORE: Waking {preferred} via {wake_endpoint}...")
+                                trigger = AxonTrigger(
+                                    wake_endpoint=wake_endpoint,
+                                    shutdown_endpoint=infra_config.get("shutdown_endpoint"),
+                                    wake_params=wake_params
+                                )
                                 trigger.wake(os_type=os_type)
                             except Exception as e:
                                 print(f"⚠️ Failed to trigger wake: {e}")

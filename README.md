@@ -157,7 +157,7 @@ Define how jobs move through your system:
 }
 ```
 
-## 🔌 Hardware Control (Sparkplug)
+## 🔌 Hardware Control (Generic IP)
 
 AXON can automatically wake up dormant nodes when jobs arrive. This is configured per "Compute Type" in `settings.json`.
 
@@ -165,11 +165,14 @@ AXON can automatically wake up dormant nodes when jobs arrive. This is configure
 "infrastructure": {
   "COMPUTE_HEAVY": {
     "wake_on_demand": true,
-    "wake_url": "http://192.168.1.50:80", // Sparkplug Relay IP
+    "wake_endpoint": "http://192.168.1.50:80/wake",
+    "shutdown_endpoint": "http://192.168.1.50:80/shutdown",
     "wake_params": { "os": "ubuntu" } 
   }
 }
 ```
+
+The `wake_endpoint` can point to any HTTP-triggered hardware controller (Sparkplug, custom ESP32, etc.) that accepts wake commands.
 
 ## 🗄️ Large Data Support (S3/MinIO)
 
