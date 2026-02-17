@@ -196,7 +196,25 @@ async def receive_heartbeat(heartbeat: HeartbeatModel):
     return {"status": "acknowledged"}
 
 @app.post("/submit")
-async def submit_job(job_type: str, payload: dict):
+async def submit_job(job_type: str = None, payload: dict = {}, template_id: str = None):
+    # 1. Load Template (if any)
+    if template_id:
+        template = settings.templates.get(template_id)
+        if not template:
+            raise HTTPException(status_code=404, detail=f"Template '{template_id}' not found")
+        
+        # Merge Template Data
+        # Explicit params override template params
+        job_type = job_type or template.get("job_type")
+        
+        # Merge payload: request payload overwrites template payload
+        base_payload = template.get("payload", {}).copy()
+        base_payload.update(payload)
+        payload = base_payload
+
+    if not job_type:
+        raise HTTPException(status_code=400, detail="job_type is required (or a valid template_id)")
+
     if not producer:
         # If Kafka is down, force cloud fallback if allowed?
         # For now, stick to original logic: error if messaging unavailable
@@ -313,13 +331,13 @@ async def submit_job(job_type: str, payload: dict):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.post("/schedule")
-async def schedule_job(job_type: str, payload: dict, cron: str):
+async def schedule_job(cron: str, job_type: str = None, payload: dict = {}, template_id: str = None):
     """
     Schedule a recurring job using cron syntax.
     Example cron: "0 9 * * *" (Every day at 9 AM)
     """
     try:
-        job_id = f"scheduled-{job_type}-{int(time.time())}"
+        job_id = f"scheduled-{template_id or job_type}-{int(time.time())}"
         
         # Define the task wrapper
         async def scheduled_task():
@@ -328,7 +346,7 @@ async def schedule_job(job_type: str, payload: dict, cron: str):
             # Note: We call submit_job directly, which is an async API handler.
             # In a real app, we'd extract the logic to a service function.
             # Here we mock the behavior or call the function if possible.
-            await submit_job(job_type, payload)
+            await submit_job(job_type, payload, template_id)
 
         scheduler.add_job(scheduled_task, CronTrigger.from_crontab(cron), id=job_id)
         return {"status": "scheduled", "job_id": job_id, "cron": cron}

@@ -155,6 +155,35 @@ curl -X POST "http://localhost:8000/schedule?job_type=JOB_VISION&cron=0%208%20*%
   }'
 ```
 
+### 7. Job Templates (Predefined Sets)
+Define recurring or complex jobs in `axon-core/templates.json` and invoke them by ID.
+
+**Template Definition:**
+```json
+"nightly_render": {
+  "job_type": "JOB_VIDEO",
+  "payload": { "bucket_path": "dailies/latest.mp4", "preset": "1080p" }
+}
+```
+
+**Invoke via API:**
+```bash
+# Run immediately
+curl -X POST "http://localhost:8000/submit?template_id=nightly_render"
+
+# Schedule (Daily at 2 AM)
+curl -X POST "http://localhost:8000/schedule?template_id=nightly_render&cron=0%202%20*%20*%20*"
+```
+
+**Override Template Params:**
+You can override specific fields at runtime.
+```bash
+# Use template but change the resolution
+curl -X POST "http://localhost:8000/submit?template_id=nightly_render" \
+  -H "Content-Type: application/json" \
+  -d '{ "preset": "4k_hevc" }'
+```
+
 ## 🔌 Hardware Control (Sparkplug)
 
 AXON can automatically wake up dormant nodes when jobs arrive. This is configured per "Compute Type" in `settings.json`.
