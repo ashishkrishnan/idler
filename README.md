@@ -196,12 +196,20 @@ pytest tests/unit
 ```
 
 ### Integration Tests
-Verify the full system loop (Docker required):
+Verify the full system loop (Docker required). This spins up an isolated test stack (with mock Redpanda/Ollama) and runs end-to-end scenarios.
+
 ```bash
-# Ensure stack is running
-docker-compose up -d
+# 1. Ensure Docker is running
+docker ps
+
+# 2. Run the integration suite
+# This will automatically spin up the test stack defined in tests/integration/docker-compose.test.yml
 pytest tests/integration/test_system.py
 ```
+
+> **Note for macOS/Colima Users:**
+> You may need to set the socket path if tests fail to connect to Docker:
+> `export DOCKER_HOST="unix://${HOME}/.colima/default/docker.sock"`
 
 ## 📄 License
 Apache 2.0
