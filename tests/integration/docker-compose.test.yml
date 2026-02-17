@@ -23,6 +23,15 @@ services:
     ports:
       - "11434:11434"
 
+  mock-web:
+    image: python:3.11-slim
+    command: python -m http.server 8000
+    working_dir: /var/www/html
+    volumes:
+      - ./mock_data:/var/www/html
+    ports:
+      - "8080:8000"
+
   # --- System Under Test ---
   axon-core:
     build: 
@@ -37,6 +46,7 @@ services:
         condition: service_healthy
     volumes:
       - ../../config/topics.json:/app/config/topics.json
+      - ../../axon-core/templates.json:/app/templates.json
 
   axon-worker:
     build:
@@ -53,5 +63,36 @@ services:
         condition: service_healthy
       mock-ollama:
         condition: service_started
+    volumes:
+      - ../../config/topics.json:/app/config/topics.json
+
+  axon-reporter:
+    build:
+      context: ../../axon-agent
+    environment:
+      - AXON_MODE=reporter
+      - AXON_CORE_URL=http://axon-core:8000
+      - AXON_REDPANDA_BROKERS=mock-redpanda:9092
+      - AXON_TEST_GAMING_STATE=true
+    depends_on:
+      axon-core:
+        condition: service_started
+      mock-redpanda:
+        condition: service_healthy
+    volumes:
+      - ../../config/topics.json:/app/config/topics.json
+
+  axon-edge:
+    build:
+      context: ../../axon-agent
+    environment:
+      - AXON_MODE=edge
+      - AXON_CORE_URL=http://axon-core:8000
+      - AXON_REDPANDA_BROKERS=mock-redpanda:9092
+    depends_on:
+      axon-core:
+        condition: service_started
+      mock-redpanda:
+        condition: service_healthy
     volumes:
       - ../../config/topics.json:/app/config/topics.json

@@ -17,6 +17,10 @@ class ReporterMode:
         self.producer = None
 
     def is_gaming(self):
+        # Allow forcing state for integration tests
+        if os.getenv("AXON_TEST_GAMING_STATE") == "true":
+            return True
+
         # Scan running processes for known game executables
         # Optimized: checking process names is fast, but iterating all can be slow.
         # caching or simpler checks might be needed for very slow machines, but fine for PC.
