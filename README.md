@@ -76,9 +76,36 @@ environment:
 
 ## 📡 API Usage & Templates
 
-AXON supports **Job Templates** to simplify complex requests.
+The Core exposes a REST API at `http://localhost:8000`.
 
-**1. Create a Template (`axon-core/templates.json`):**
+### 1. Check Status
+```bash
+curl http://localhost:8000/
+# Output: {"status": "online", "system": "AXON Orchestrator"}
+```
+
+### 2. Submit Realtime Jobs
+**Text/Code Generation (Llama3):**
+```bash
+curl -X POST "http://localhost:8000/submit?job_type=JOB_CODE" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "Write a Python function to calculate Fibonacci numbers"}'
+```
+
+**Vision Analysis (LLaVA):**
+```bash
+curl -X POST "http://localhost:8000/submit?job_type=JOB_VISION" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "What is in this image?",
+    "image": "iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAYAAACNbyblAAAAHElEQVQI12P4//8/w38GIAXDIBKE0DHxgljNBAAO9TXL0Y4OHwAAAABJRU5ErkJggg=="
+  }'
+```
+
+### 3. Job Templates (Predefined Sets)
+Define recurring or complex jobs in `axon-core/templates.json` and invoke them by ID.
+
+**Template Definition:**
 ```json
 "nightly_render": {
   "job_type": "JOB_VIDEO",
@@ -86,17 +113,94 @@ AXON supports **Job Templates** to simplify complex requests.
 }
 ```
 
-**2. Schedule it (Cron):**
+**Invoke via API:**
 ```bash
-# Run every night at 2 AM
+# Run immediately
+curl -X POST "http://localhost:8000/submit?template_id=nightly_render"
+
+# Override at runtime
+curl -X POST "http://localhost:8000/submit?template_id=nightly_render" \
+     -d '{ "preset": "4k_hevc" }'
+```
+
+### 4. Schedule Recurring Jobs (Cron)
+Automate tasks using Cron syntax.
+
+**Ad-Hoc Schedule:**
+```bash
+# Run vision check every day at 8 AM
+curl -X POST "http://localhost:8000/schedule?job_type=JOB_VISION&cron=0%208%20*%20*%20*" \
+  -d '{ "bucket_path": "security/cam01_latest.jpg" }'
+```
+
+**Template Schedule:**
+```bash
+# Run nightly render template at 2 AM
 curl -X POST "http://localhost:8000/schedule?template_id=nightly_render&cron=0%202%20*%20*%20*"
 ```
 
-**3. Override it (Ad-hoc):**
+## ⚙️ Configuration
+
+### Environment Variables (`.env`)
+*   `REDPANDA_BROKERS`: IP of your Kafka broker (e.g., `192.168.1.100:9092`).
+*   `OLLAMA_URL`: IP of your inference engine (e.g., `http://192.168.1.100:11434`).
+*   `AXON_S3_ENDPOINT`: URL of MinIO (e.g., `http://192.168.1.100:9000`).
+
+### Policy Configuration (`axon-core/settings.json`)
+Define how jobs move through your system:
+```json
+{
+  "routing_rules": {
+    "code": { "preferred": "COMPUTE_HEAVY", "fallback": ["COMPUTE_CLOUD"] },
+    "video": { "preferred": "COMPUTE_HEAVY", "fallback": [] }
+  }
+}
+```
+
+## 🔌 Hardware Control (Sparkplug)
+
+AXON can automatically wake up dormant nodes when jobs arrive. This is configured per "Compute Type" in `settings.json`.
+
+```json
+"infrastructure": {
+  "COMPUTE_HEAVY": {
+    "wake_on_demand": true,
+    "wake_url": "http://192.168.1.50:80", // Sparkplug Relay IP
+    "wake_params": { "os": "ubuntu" } 
+  }
+}
+```
+
+## 🗄️ Large Data Support (S3/MinIO)
+
+AXON supports processing large files by fetching them directly from S3/MinIO or URLs.
+
+**Example: Analyze Image from URL**
 ```bash
-# Run now, but change the preset
-curl -X POST "http://localhost:8000/submit?template_id=nightly_render" \
-     -d '{ "preset": "4k_hevc" }'
+curl -X POST "http://localhost:8000/submit?job_type=JOB_VISION" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "What landmark is this?",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/e/e6/Paris_Night.jpg"
+  }'
+```
+
+## 🧪 Testing
+
+### Unit Tests
+Run the mocked test suite (no Docker required):
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r test-requirements.txt
+pytest tests/unit
+```
+
+### Integration Tests
+Verify the full system loop (Docker required):
+```bash
+# Ensure stack is running
+docker-compose up -d
+pytest tests/integration/test_system.py
 ```
 
 ## 📄 License
