@@ -23,6 +23,31 @@ AXON uses **LiteLLM** as a central, universal AI proxy.
 
 This decoupling means your agents are completely "dumb" and extremely lightweight.
 
+### How does LiteLLM know about the Raspberry Pi vs Gaming PC?
+
+**LiteLLM acts as the DNS for your AI models.** While Axon manages hardware states and queues, LiteLLM maintains the physical IP addresses of your models.
+
+You must configure `litellm_config.yaml` to point specific models to specific physical IP addresses on your network. 
+
+**Example `litellm_config.yaml`:**
+```yaml
+model_list:
+  # Edge Node (Raspberry Pi)
+  - model_name: ollama/mistral
+    litellm_params:
+      model: ollama/mistral
+      api_base: http://192.168.1.150:11434 # PI IP
+      
+  # Heavy Node (Gaming PC)
+  - model_name: ollama/llava
+    litellm_params:
+      model: ollama/llava
+      api_base: http://192.168.1.200:11434 # Gaming PC IP
+```
+
+When Axon routes `JOB_VISION` to the heavy queue, the Gaming PC picks it up, asks the central LiteLLM proxy to execute `ollama/llava`, and LiteLLM routes the actual inference *back* to the Gaming PC's IP address.
+
+
 ## 🎯 What it does
 
 1.  **Smart Routing:** You submit a job (`JOB_VISION`), AXON sends it to the machine best suited for it.

@@ -1,0 +1,36 @@
+model_list:
+  # --------------------------------------------------------
+  # EDGE COMPUTE (e.g., Raspberry Pi)
+  # --------------------------------------------------------
+  - model_name: ollama/mistral
+    litellm_params:
+      model: ollama/mistral
+      # Point this directly to your Raspberry Pi's IP on your network
+      api_base: http://192.168.1.150:11434 
+      
+  - model_name: ollama/phi3
+    litellm_params:
+      model: ollama/phi3
+      api_base: http://192.168.1.150:11434
+
+  # --------------------------------------------------------
+  # HEAVY COMPUTE (e.g., Gaming PC / Server)
+  # --------------------------------------------------------
+  - model_name: ollama/llava
+    litellm_params:
+      model: ollama/llava
+      # Point this directly to your Gaming PC's IP on your network
+      api_base: http://192.168.1.200:11434
+
+  - model_name: ollama/llama3
+    litellm_params:
+      model: ollama/llama3
+      api_base: http://192.168.1.200:11434
+
+  # --------------------------------------------------------
+  # CLOUD FALLBACK (Optional)
+  # --------------------------------------------------------
+  - model_name: openai/gpt-4o-video-preview
+    litellm_params:
+      model: openai/gpt-4o-video-preview
+      api_key: os.environ/OPENAI_API_KEY
