@@ -14,7 +14,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 import asyncio
 import requests
-from cloud import CloudAdapter
+import aiohttp
 
 try:
     from interface import AxonTrigger
@@ -80,8 +80,6 @@ settings = Settings.load()
 # In-memory node registry
 node_registry: Dict[str, dict] = {}
 
-# Cloud Adapter
-cloud_adapter = CloudAdapter()
 
 # Kafka Producer
 producer: Optional[AIOKafkaProducer] = None
@@ -166,6 +164,67 @@ async def consume_heartbeats():
         print(f"Heartbeat consumer crashed: {e}")
     finally:
         await consumer.stop()
+
+
+async def discover_model_for_job(job_type: str) -> str:
+    llm_routing = settings.model_dump().get("llm_routing", {})
+    
+    # 1. Check manual mapping
+    manual_mapping = llm_routing.get("manual_mapping", {})
+    if job_type in manual_mapping:
+        return manual_mapping[job_type]
+        
+    litellm_url = llm_routing.get("litellm_url")
+    if not litellm_url:
+        raise HTTPException(status_code=500, detail="LiteLLM URL not configured")
+        
+    api_key = os.getenv("AXON_LITELLM_KEY", "")
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    
+    # 2. Fetch models
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(f"{litellm_url}/v1/models", headers=headers, timeout=5) as response:
+                if response.status != 200:
+                    raise Exception(f"LiteLLM returned {response.status}")
+                data = await response.json()
+                models = [m.get("id") for m in data.get("data", [])]
+    except Exception as e:
+        print(f"Warning: Failed to fetch models from LiteLLM: {e}")
+        models = []
+
+    # 3. Apply Heuristics
+    job_models = []
+    job_type_lower = job_type.lower() if job_type else ""
+    for m in models:
+        m_lower = m.lower()
+        if "vision" in job_type_lower:
+            if any(k in m_lower for k in ["vision", "llava", "gpt-4o", "claude-3-5-sonnet"]):
+                job_models.append(m)
+        elif "code" in job_type_lower:
+            if any(k in m_lower for k in ["coder", "starcoder", "llama3", "gpt-4", "claude"]):
+                job_models.append(m)
+        elif "video" in job_type_lower:
+            if any(k in m_lower for k in ["video", "sora", "luma"]):
+                job_models.append(m)
+        else: # TEXT
+            if any(k in m_lower for k in ["mistral", "gemma", "llama", "gpt-3.5", "gpt-4"]):
+                job_models.append(m)
+                
+    if not job_models and models:
+        # If heuristics fail but models exist, just pick the first one as fallback
+        job_models = models
+
+    # 4. Filter & Select
+    local_models = [m for m in job_models if m.startswith("ollama/")]
+    if local_models:
+        return local_models[0]
+        
+    allow_cloud = llm_routing.get("allow_cloud_fallback", False)
+    if allow_cloud and job_models:
+        return job_models[0]
+        
+    raise HTTPException(status_code=400, detail=f"No suitable models available for job type {job_type}")
 
 app = FastAPI(
     title="AXON Core", 
@@ -263,7 +322,9 @@ async def submit_job(
         fallback = routing.get("fallback", [])
         
         target_topic = None
-        use_cloud = False
+        
+        # Determine model target via LiteLLM discovery
+        model_target = await discover_model_for_job(job_type)
         
         # 2. Check Node Availability
         preferred_available = False
@@ -284,47 +345,33 @@ async def submit_job(
                 if preferred == "COMPUTE_HEAVY": target_topic = "jobs-heavy"
                 elif preferred == "COMPUTE_EDGE": target_topic = "jobs-edge"
         else:
-            if "COMPUTE_CLOUD" in fallback:
-                use_cloud = True
-            else:
-                if AxonTrigger and preferred:
-                    infra_config = settings.infrastructure.get(preferred, {})
-                    if infra_config.get("wake_on_demand"):
-                        wake_endpoint = infra_config.get("wake_endpoint")
-                        if wake_endpoint:
-                            try:
-                                wake_params = infra_config.get("wake_params", {})
-                                os_type = wake_params.pop("os", None)
-                                print(f"⚡ AXON CORE: Waking {preferred} via {wake_endpoint}...")
-                                trigger = AxonTrigger(
-                                    wake_endpoint=wake_endpoint,
-                                    shutdown_endpoint=infra_config.get("shutdown_endpoint"),
-                                    wake_params=wake_params
-                                )
-                                trigger.wake(os_type=os_type)
-                            except Exception as e:
-                                print(f"⚠️ Failed to trigger wake: {e}")
-                
-                if not target_topic:
-                     target_topic = settings.topics.get(preferred, "jobs-heavy")
+            if AxonTrigger and preferred:
+                infra_config = settings.infrastructure.get(preferred, {})
+                if infra_config.get("wake_on_demand"):
+                    wake_endpoint = infra_config.get("wake_endpoint")
+                    if wake_endpoint:
+                        try:
+                            wake_params = infra_config.get("wake_params", {})
+                            os_type = wake_params.pop("os", None)
+                            print(f"⚡ AXON CORE: Waking {preferred} via {wake_endpoint}...")
+                            trigger = AxonTrigger(
+                                wake_endpoint=wake_endpoint,
+                                shutdown_endpoint=infra_config.get("shutdown_endpoint"),
+                                wake_params=wake_params
+                            )
+                            trigger.wake(os_type=os_type)
+                        except Exception as e:
+                            print(f"⚠️ Failed to trigger wake: {e}")
+            
+            if not target_topic:
+                 target_topic = settings.topics.get(preferred, "jobs-heavy")
 
         job_id = f"job-{int(time.time())}"
-
-        if use_cloud:
-            try:
-                prompt = payload.get("prompt", "Describe this.")
-                result = await cloud_adapter.generate("openai", prompt)
-                return {"status": "completed", "job_id": job_id, "executor": "COMPUTE_CLOUD", "result": result}
-            except Exception as e:
-                alert = f"Cloud execution failed: {e}"
-                print(alert)
-                if settings.slack_webhook:
-                    requests.post(settings.slack_webhook, json={"text": alert})
-                raise HTTPException(status_code=500, detail=alert)
 
         message = {
             "id": job_id,
             "type": job_type,
+            "model_target": model_target,
             "payload": payload,
             "submitted_at": time.time()
         }
