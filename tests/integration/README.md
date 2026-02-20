@@ -20,24 +20,33 @@ This directory contains end-to-end tests that verify the full system loop.
 
 ## Running Tests
 
-1.  Start the stack:
+The test suite will **automatically spin up and tear down** the necessary test infrastructure (mock Redpanda, mock LiteLLM proxy, Axon Core, and Agents) using the `docker-compose.test.yml` file. You do *not* need to start the stack manually.
+
+1.  Activate your virtual environment and ensure dependencies are installed:
     ```bash
-    docker-compose up -d --build
+    source .venv/bin/activate
+    pip install -r test-requirements.txt
     ```
 
 2.  Run the integration suite:
-    *   **macOS (Colima):** You must export the socket path.
+    
+    *   **macOS (Colima / Docker Desktop):** You must export the socket path so the Python `docker` SDK can control the containers.
         ```bash
         export DOCKER_HOST="unix://${HOME}/.colima/default/docker.sock"
-        pytest tests/integration/test_system.py
+        # Or for Docker Desktop: export DOCKER_HOST="unix://${HOME}/.docker/run/docker.sock"
+        
+        pytest tests/integration/test_system.py -v
         ```
-    *   **Standard Docker:**
+    
+    *   **Standard Linux Docker:**
         ```bash
-        pytest tests/integration/test_system.py
+        pytest tests/integration/test_system.py -v
         ```
 
 ## What is Tested?
 
-*   **Worker Registration:** Waits for `axon-worker` to send a heartbeat and appear in `/nodes`.
-*   **Job Routing:** Submits a `JOB_CODE` and verifies it is routed to the local `jobs-heavy` topic (not Cloud).
-*   **Execution:** Verifies the worker logs a "Job Complete" message.
+*   **Reporter Gaming State:** Verifies the reporter agent properly detects gaming mode and updates its heartbeat status.
+*   **Edge Node Reporting:** Verifies the lightweight edge node successfully registers with the core.
+*   **Worker Job Lifecycle (LiteLLM Integration):** End-to-end test simulating a job submission, core model discovery via the LiteLLM proxy, Redpanda queueing, and worker execution.
+*   **Data Loader (URL):** Tests the agent's ability to fetch external payloads (like images) before passing them to the LLM.
+*   **Job Templates:** Verifies predefined templates from `templates.json` are correctly expanded and executed.
