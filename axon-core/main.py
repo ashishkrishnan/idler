@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     routing_rules: dict
     topics: dict = {} 
     infrastructure: dict = {}
+    llm_routing: dict = {}
     templates: dict = {}
     slack_webhook: Optional[str] = None
 
@@ -174,7 +175,7 @@ async def discover_model_for_job(job_type: str) -> str:
     if job_type in manual_mapping:
         return manual_mapping[job_type]
         
-    litellm_url = llm_routing.get("litellm_url")
+    litellm_url = os.getenv("AXON_LITELLM_URL", llm_routing.get("litellm_url"))
     if not litellm_url:
         raise HTTPException(status_code=500, detail="LiteLLM URL not configured")
         

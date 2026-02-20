@@ -33,6 +33,28 @@ mock_config = MagicMock(
 )
 
 # Overwrite the global settings object in main module
+mock_config.model_dump.return_value = {
+    "policies": {"global_cloud_offload": False},
+    "routing_rules": {
+        "code": {"preferred": "COMPUTE_HEAVY", "fallback": ["COMPUTE_CLOUD"]},
+        "video": {"preferred": "COMPUTE_HEAVY", "fallback": []}
+    },
+    "topics": {
+        "COMPUTE_HEAVY": "jobs-heavy",
+        "COMPUTE_EDGE": "jobs-edge",
+        "RESULTS": "jobs-results",
+        "HEARTBEAT": "system-heartbeats"
+    },
+    "infrastructure": {},
+    "templates": {},
+    "slack_webhook": None,
+    "llm_routing": {
+        "litellm_url": "http://litellm-proxy:4000",
+        "allow_cloud_fallback": False,
+        "manual_mapping": {}
+    }
+}
+
 main_module.settings = mock_config
 
 @pytest.fixture(autouse=True)
