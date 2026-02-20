@@ -7,6 +7,22 @@ Think of it as a **load balancer for your hardware**:
 *   **Light jobs** (Sensors/Voice) go to your Raspberry Pi.
 *   **Gaming Mode:** If you start playing a game, AXON stops sending jobs to your PC.
 
+## 🧠 Architecture & LiteLLM Integration
+
+AXON uses **LiteLLM** as a central, universal AI proxy. 
+
+**Do I need LiteLLM on every node?** 
+**No.** You only need **ONE** central LiteLLM instance on your network.
+
+**How it works:**
+1. **Discovery:** `axon-core` queries your central LiteLLM proxy to find all available models (e.g., `ollama/llama3`, `openai/gpt-4o`).
+2. **Auto-Tagging:** Core automatically maps these models to job types (e.g., `llava` -> `JOB_VISION`).
+3. **Queueing:** When a job is submitted, Core attaches the selected `model_target` and puts it in the Redpanda queue.
+4. **Execution:** The lightweight `axon-agent` on a node (like a Gaming PC or Raspberry Pi) pulls the job, reads the target model, and sends a standard OpenAI API request back to the central LiteLLM proxy. 
+5. **Routing:** LiteLLM handles the complex routing back to the specific local Ollama instance or out to the Cloud.
+
+This decoupling means your agents are completely "dumb" and extremely lightweight.
+
 ## 🎯 What it does
 
 1.  **Smart Routing:** You submit a job (`JOB_VISION`), AXON sends it to the machine best suited for it.
@@ -69,7 +85,8 @@ If you have specialized compute hardware (like an NVIDIA DGX or Grace Blackwell 
 # In compose.agent.yml
 environment:
   - AXON_MODE=worker
-  - AXON_OLLAMA_URL=http://10.0.0.50:11434 # Point to DGX IP
+  - AXON_LITELLM_URL=http://10.0.0.50:4000 # Point to central LiteLLM proxy
+  - AXON_LITELLM_KEY=sk-your-token
 ```
 
 **Benefit:** AXON manages the queue. If you send 50 jobs, AXON holds them in Redpanda and feeds them to the DGX one by one (or as configured), preventing OOM crashes on the expensive hardware.
@@ -143,7 +160,8 @@ curl -X POST "http://localhost:8000/schedule?template_id=nightly_render&cron=0%2
 
 ### Environment Variables (`.env`)
 *   `REDPANDA_BROKERS`: IP of your Kafka broker (e.g., `192.168.1.100:9092`).
-*   `OLLAMA_URL`: IP of your inference engine (e.g., `http://192.168.1.100:11434`).
+*   `AXON_LITELLM_URL`: IP of your central LiteLLM proxy (e.g., `http://192.168.1.100:4000`).
+*   `AXON_LITELLM_KEY`: API token for LiteLLM.
 *   `AXON_S3_ENDPOINT`: URL of MinIO (e.g., `http://192.168.1.100:9000`).
 
 ### Policy Configuration (`axon-core/settings.json`)
