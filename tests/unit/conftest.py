@@ -44,9 +44,3 @@ def mock_producer(mocker):
     instance.send_and_wait = AsyncMock()
     return instance
 
-@pytest.fixture
-def mock_cloud(mocker):
-    import main as main_module
-    mock_generate = AsyncMock(return_value={"content": "Simulated Cloud Response"})
-    mocker.patch.object(main_module.cloud_adapter, "generate", side_effect=mock_generate)
-    return main_module.cloud_adapter

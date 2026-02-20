@@ -45,6 +45,8 @@ def test_submit_job_local_preferred(mock_producer, mocker):
     mocker.patch("main.settings.routing_rules", {
         "video": {"preferred": "COMPUTE_HEAVY", "fallback": []}
     })
+    mocker.patch("main.discover_model_for_job", return_value="ollama/sora")
+
 
     # 3. Submit Job
     # We use a context manager to ensure lifespan (startup/shutdown) runs
@@ -62,7 +64,7 @@ def test_submit_job_local_preferred(mock_producer, mocker):
     # mock_producer is the instance.
     mock_producer.send_and_wait.assert_called_once()
 
-def test_submit_job_cloud_fallback(mock_cloud, mocker):
+def test_submit_job_cloud_fallback(mock_producer, mocker):
     # 1. Ensure No Active Workers
     node_registry.clear()
     
@@ -71,11 +73,14 @@ def test_submit_job_cloud_fallback(mock_cloud, mocker):
         "code": {"preferred": "COMPUTE_HEAVY", "fallback": ["COMPUTE_CLOUD"]}
     })
     
+    mocker.patch("main.discover_model_for_job", return_value="gpt-4o")
+    
     # 3. Submit Job
     with TestClient(app) as local_client:
         response = local_client.post("/submit?job_type=code", json={"prompt": "Write code"})
         
     assert response.status_code == 200
     data = response.json()
-    assert data["executor"] == "COMPUTE_CLOUD"
-    assert "Simulated Cloud Response" in str(data["result"])
+    assert data["status"] == "queued"
+    assert data["target_topic"] == "jobs-heavy"  # Fallback to default queue
+    mock_producer.send_and_wait.assert_called_once()

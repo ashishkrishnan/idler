@@ -6,7 +6,7 @@ import os
 import requests
 import aiohttp
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
-from llm import OllamaClient
+from llm import LiteLLMClient
 from data_loader import DataLoader
 import base64
 
@@ -15,12 +15,13 @@ class WorkerMode:
         self.agent_id = agent_id
         self.broker_url = broker_url
         self.core_url = core_url or "http://axon-core:8000"
-        self.ollama_url = os.getenv("AXON_OLLAMA_URL", "http://localhost:11434")
+        self.litellm_url = os.getenv("AXON_LITELLM_URL", "http://localhost:4000")
+        self.litellm_key = os.getenv("AXON_LITELLM_KEY", "")
         self.topic = topic or "jobs-heavy"
         self.result_topic = result_topic or "jobs-results"
         self.hostname = socket.gethostname()
         self.producer = None
-        self.llm = OllamaClient(self.ollama_url)
+        self.llm = LiteLLMClient(self.litellm_url, self.litellm_key)
         self.data_loader = DataLoader()
 
     async def send_heartbeat(self):
@@ -63,20 +64,23 @@ class WorkerMode:
         file_bytes = await self.data_loader.fetch(payload)
         
         # --- JOB EXECUTION LOGIC ---
-        if job_type == "JOB_VIDEO":
+        model_target = job_data.get("model_target")
+        if not model_target:
+            result = "Error: model_target missing from job payload"
+        elif job_type == "JOB_VIDEO":
+            prompt = payload.get("prompt", "Generate a video")
             if file_bytes:
-                # In real scenario, write bytes to temp file and pass path to renderer
-                print(f"[{self.agent_id}] 🎬 Loaded {len(file_bytes)} bytes for rendering")
-            await asyncio.sleep(5) # Simulate render time
-            result = "video_rendered.mp4"
+                print(f"[{self.agent_id}] 🎬 Loaded {len(file_bytes)} bytes for rendering context")
+            print(f"[{self.agent_id}] 🎬 Generating Video ({model_target})...")
+            result = await self.llm.generate_video(prompt, model=model_target)
             
         elif job_type == "JOB_CODE":
             prompt = payload.get("prompt", "Write Hello World")
-            print(f"[{self.agent_id}] 🦙 Generating Code (Llama3)...")
-            result = await self.llm.generate(prompt, model="llama3")
+            print(f"[{self.agent_id}] 🦙 Generating Code ({model_target})...")
+            result = await self.llm.generate(prompt, model=model_target)
             
         elif job_type == "JOB_VISION":
-            print(f"[{self.agent_id}] 👁️ Analyzing Image (LLaVA)...")
+            print(f"[{self.agent_id}] 👁️ Analyzing Image ({model_target})...")
             # Prefer hydrated data, fallback to payload image
             image_b64 = None
             if file_bytes:
@@ -87,13 +91,14 @@ class WorkerMode:
             prompt = payload.get("prompt", "Describe this image")
             
             if image_b64:
-                result = await self.llm.analyze_image(image_b64, prompt, model="llava")
+                result = await self.llm.analyze_image(image_b64, prompt, model=model_target)
             else:
                 result = "Error: No image provided in payload or failed to fetch"
                 
         else:
-            await asyncio.sleep(1)
-            result = f"Completed generic job: {job_type}"
+            prompt = payload.get("prompt", "Process this request")
+            print(f"[{self.agent_id}] 📝 Processing Text ({model_target})...")
+            result = await self.llm.generate(prompt, model=model_target)
             
         print(f"[{self.agent_id}] ✅ Job {job_id} Complete!")
         # Truncate result for logging
