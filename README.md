@@ -1,83 +1,136 @@
 # AXON
 
-A job queue for the GPU machines you already own. Submit a prompt now; AXON runs it when the right machine is free, wakes that machine if it is asleep, stays out of the way while someone is using it, and puts it back to sleep afterwards.
+**A job queue for the GPU machine you already own.**
 
-It talks to anything with an OpenAI-compatible API (Ollama, llama.cpp, LM Studio, vLLM, LiteLLM, cloud providers). The hub is one Python process with a SQLite file. There is no broker and nothing to install on a machine unless you want presence detection or agent-driven sleep.
+Your gaming PC has the only good GPU in the house. You'd like it to summarise last night's mail, describe what the camera saw, or transcribe a recording. You don't want it doing that while you're playing, and you don't want it switched on all day waiting.
 
-## What it does
+AXON holds the work until the machine is free:
 
-- **Queues jobs durably.** Jobs are stored in SQLite, survive restarts, retry on failure, and can be fetched later or delivered to a callback URL.
-- **Wakes machines on demand.** Wake-on-LAN, or an HTTP hook for a smart plug or boot controller. Packets are resent until the endpoint answers.
-- **Yields to people.** An optional agent reports when someone is at the machine (keyboard and mouse, full-screen apps, named processes, GPU load). AXON will not dispatch to it or wake it, and a running job is cancelled and requeued.
-- **Puts machines back to sleep.** After a quiet period, and by default only if AXON was the one that woke it.
-- **Falls back on a timer.** A route lists nodes in order of preference; each can become eligible only after the job has waited a set time (for example, cloud after 30 minutes).
-- **Runs on a schedule.** Cron entries and reusable job templates.
+1. You submit a job (a prompt, an image, an audio file) from a script, a cron entry or the command line.
+2. If the PC is asleep, AXON wakes it.
+3. If someone is using the PC, AXON waits. If they sit down mid-job, the job is stopped and requeued.
+4. The job runs against the model server already on that machine.
+5. When the queue is empty, AXON puts the PC back to sleep.
 
-It is not a chat proxy. Requests are asynchronous, and responses are not streamed. If you only need a sleeping PC to wake for interactive chat, a wake proxy in front of your model server is the simpler tool.
+```console
+$ axon submit "Summarise the attached changelog in three bullets" --wait 120
+- Adds offline mode for the mobile app
+- Fixes a crash when importing large CSV files
+- Drops support for Python 3.9
 
-## Quick start
+$ axon nodes
+NODE       STATUS  JOBS  AGENT  MODELS
+gaming-pc  online  0/1   idle   llama3.2, llava, qwen2.5-coder
+pi         online  0/1   -      gemma3:1b
+```
+
+The hub is one Python process with a SQLite file. It talks to anything with an OpenAI-compatible API: Ollama, llama.cpp, LM Studio, vLLM, LiteLLM, or a cloud provider as a fallback.
+
+## Is this for you?
+
+**Yes, if** you have work that can wait a minute or an hour: scheduled summaries, bulk tagging or describing of photos and documents, transcription, embeddings for a search index, home automations that ask a model a question.
+
+**No, if** you want interactive chat. AXON does not stream responses and is not a drop-in proxy for a chat UI. A wake-on-request proxy in front of your model server is the simpler tool for that. If you need load balancing across many always-on servers, a gateway such as LiteLLM does that.
+
+## Get started
+
+You need Python 3.11 or later and a model server that is running.
+
+### 1. Run your first job (about five minutes)
 
 ```bash
+git clone https://github.com/ashishkrishnan/axon && cd axon
 pip install .
-cp axon.example.yaml axon.yaml   # edit nodes and routes
-axon check -c axon.yaml
-axon hub -c axon.yaml
+
+axon init --endpoint http://192.168.1.200:11434/v1   # your model server; writes axon.yaml
+axon hub                                             # leave running
+
+# in another terminal
+axon submit "Say hello in five words" --wait 60
 ```
 
-Submit a job and wait up to 60 seconds for it:
+`axon init` asks the server which models it has and picks one for the default route. `axon check` re-reads the config at any time and tells you which nodes answer and whether each route's model exists.
 
-```bash
-curl -X POST 'http://localhost:8000/jobs?wait=60' \
-  -H 'Content-Type: application/json' \
-  -d '{"route": "code", "prompt": "Write a function that merges two sorted lists"}'
-```
+### 2. Let it wake and sleep the machine
 
-Or submit and collect later:
-
-```bash
-curl -X POST http://localhost:8000/jobs -H 'Content-Type: application/json' \
-  -d '{"route": "vision", "prompt": "What is this?", "image_url": "http://192.168.1.60/snapshot.jpg"}'
-curl http://localhost:8000/jobs/<id>
-```
-
-With Docker, put `axon.yaml` in `./data` and run `docker compose up -d`. Host networking is used so Wake-on-LAN broadcasts reach your LAN; that works on Linux hosts only.
-
-## Configuration
-
-`axon.yaml` has five sections. `${VAR}` and `${VAR:-default}` are read from the environment. Durations accept `30s`, `10m`, `2h`. Unknown keys are rejected.
-
-### nodes
+Add `wake` and `shutdown` to the node in `axon.yaml`, then restart the hub:
 
 ```yaml
 nodes:
-  gaming-pc:
-    endpoint: http://192.168.1.200:11434/v1   # OpenAI-compatible base URL
-    api_key: ...                              # optional
-    models: [llava, qwen2.5-coder]            # optional; discovered from /models if omitted
-    concurrency: 1                            # jobs at once
-    timeout: 10m                              # per request
-    when_busy: requeue                        # or "finish": let a running job complete
-    always_on: false                          # true for cloud: never probed, woken or slept
+  local:
+    endpoint: http://192.168.1.200:11434/v1
     wake:
-      mac: "AA:BB:CC:DD:EE:FF"                # Wake-on-LAN
+      mac: "AA:BB:CC:DD:EE:FF"
       broadcast: 192.168.1.255
-      url: http://192.168.1.50/wake           # and/or an HTTP POST hook
-      params: {os: ubuntu}                    # query parameters for the hook
-      headers: {Authorization: Bearer ...}    # optional, for a hook that needs a token
-      timeout: 4m                             # give up after this long
-      resend: 15s
-      cooldown: 10m                           # wait before trying again after a failed wake
     shutdown:
-      via: agent                              # agent | url | command
-      url: http://192.168.1.50/off            # for via: url; params and headers work here too
-      command: [ssh, pc, systemctl, suspend]  # for via: command, run on the hub
+      via: agent
       after_idle: 10m
-      only_if_woken: true                     # never sleep a machine a person turned on
 ```
 
-A node is online when `GET {endpoint}/models` returns 200.
+Test each half before trusting it: `axon sleep local`, wait, then `axon wake local` and watch `axon nodes`. Wake-on-LAN needs BIOS and network-card settings that AXON cannot change for you; [docs/wake-and-sleep.md](docs/wake-and-sleep.md) lists them, and covers hardware controllers that press the power button or pick the OS on a dual-boot machine.
 
-### routes
+AXON only puts a machine to sleep if AXON woke it. A PC you turned on yourself is left alone.
+
+### 3. Keep it out of your way
+
+Install the agent on the PC so the hub knows when someone is there:
+
+```bash
+axon agent --hub http://192.168.1.10:8000 --node local \
+  --busy-process steam.exe --sleep-command "systemctl poweroff"
+```
+
+It reports keyboard and mouse activity, full-screen apps, named processes and GPU load. It is also what carries out `shutdown: via: agent`. [docs/agent.md](docs/agent.md) has the install steps for Linux and Windows so it starts on its own.
+
+### 4. Run the hub as a service
+
+- **systemd:** copy `deploy/axon-hub.service` to `/etc/systemd/system/`, put your config at `/etc/axon/axon.yaml`, then `systemctl enable --now axon-hub`.
+- **Docker:** put `axon.yaml` in `./data` and run `docker compose up -d`. It uses host networking so Wake-on-LAN broadcasts reach your LAN, which works on Linux hosts only.
+
+Set `hub.api_key` before exposing the hub beyond your own machine, and export `AXON_API_KEY` wherever you run `axon` commands.
+
+## What you can do with it
+
+**Ask about an image** (a file, or a URL the hub fetches when the job runs):
+
+```bash
+axon submit "Is there a person at the door?" --image http://192.168.1.60/snapshot.jpg -r vision
+```
+
+**Transcribe a recording** on a node that serves a Whisper-style endpoint:
+
+```bash
+axon submit --transcribe ~/recordings/standup.m4a -m whisper-large-v3 --wait 300
+```
+
+**Embed text** for a search index:
+
+```bash
+axon submit --embed "the quick brown fox" -m nomic-embed-text --json
+```
+
+**Pipe something in:**
+
+```bash
+git log --since=yesterday --oneline | axon submit - --system "Write a short standup update from these commits"
+```
+
+**Run it every night.** Define the job once and schedule it in `axon.yaml`; the PC is woken, used and put back to sleep without you:
+
+```yaml
+templates:
+  camera-check:
+    route: vision
+    prompt: Describe anything unusual in this image.
+    image_url: http://192.168.1.60/snapshot.jpg
+    callback_url: http://homeassistant.local:8123/api/webhook/camera-check
+
+schedules:
+  - cron: "0 * * * *"
+    template: camera-check
+```
+
+**Prefer the PC, fall back to the cloud** if the job has waited too long:
 
 ```yaml
 routes:
@@ -90,142 +143,64 @@ routes:
         after: 30m
 ```
 
-Nodes are tried in order. The first one that is online, free and not in use gets the job. If none is ready, the first one that can be woken is woken. A node with `after` is ignored until the job has waited that long. A route named `default` is used when a job names no route, node or model.
+**Call it from code.** Everything the CLI does is an HTTP request:
 
-A job can also skip routes: `{"node": "pi", "model": "gemma3:1b", ...}` targets one node, and `{"model": "llava", ...}` uses any node that lists that model.
+```python
+import httpx
 
-### templates and schedules
-
-```yaml
-templates:
-  camera-check:
-    route: vision
-    prompt: Is there a person in this image?
-    image_url: http://192.168.1.60/snapshot.jpg
-
-schedules:
-  - cron: "0 * * * *"
-    template: camera-check
+job = httpx.post(
+    "http://192.168.1.10:8000/jobs",
+    params={"wait": 120},
+    json={"route": "code", "prompt": "Explain this stack trace: ..."},
+    timeout=150,
+).json()
+print(job["state"], job["result"])
 ```
 
-Fields sent with a job override the template. Schedules can also be created through the API; those persist in the database.
+## Commands
 
-### hub
-
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `host`, `port` | `0.0.0.0`, `8000` | Listen address |
-| `database` | `axon.db` | SQLite file |
-| `api_key` | none | Require `Authorization: Bearer <key>` on everything except `/healthz` |
-| `notify_webhook` | none | POSTs `{"text": ...}` when a job fails or a wake times out (Slack-compatible) |
-| `max_attempts` | `3` | Tries per job; being preempted does not count |
-| `retry_backoff` | `15s` | Multiplied by the attempt number |
-| `agent_ttl` | `45s` | An agent report older than this is ignored |
-| `startup_grace` | `15s` | After starting, wait this long for agents before dispatching or waking |
-
-## Jobs
-
-| Field | Meaning |
+| Command | |
 | --- | --- |
-| `route` / `node` / `model` | Where to run |
-| `template` | Start from a template |
-| `prompt`, `system` | Simple text request |
-| `image` | Base64 image or data URI, sent with the prompt |
-| `image_url` | Fetched by the hub when the job runs and sent inline (20 MB limit) |
-| `messages` | Full chat messages, used as given |
-| `request` | A complete chat-completions body, passed through (model is overridden) |
-| `priority` | Higher runs first |
-| `ttl` | Fail the job if it has not started within this time |
-| `max_attempts` | Override the hub default |
-| `callback_url` | POSTed the job when it finishes |
+| `axon init` | Write a starter config for one model server |
+| `axon check` | Validate the config, probe the nodes, check route models |
+| `axon hub` | Run the hub |
+| `axon agent` | Report whether this machine is in use |
+| `axon submit` | Submit a job; `--wait N` returns the result |
+| `axon jobs`, `axon job <id>`, `axon cancel <id>` | List, show, cancel |
+| `axon nodes` | Node status |
+| `axon wake <node>`, `axon sleep <node>` | Manual power control |
 
-States are `queued`, `running`, `done`, `failed`, `cancelled`. Server errors, timeouts and connection failures are retried; other 4xx responses fail the job at once.
+Client commands read `AXON_HUB` (default `http://localhost:8000`) and `AXON_API_KEY`. Add `--json` for the raw response.
 
-## API
+## When something doesn't work
 
-| Method | Path | |
-| --- | --- | --- |
-| `POST` | `/jobs?wait=<seconds>` | Submit; optionally hold the request until it finishes (max 300) |
-| `GET` | `/jobs?state=&limit=` | List |
-| `GET` | `/jobs/{id}` | Detail, including the full model response |
-| `DELETE` | `/jobs/{id}` | Cancel |
-| `GET` | `/nodes` | Status: `online`, `in_use`, `waking`, `going_to_sleep`, `no_endpoint`, `offline`, `unreachable` |
-| `POST` | `/nodes/{name}/wake`, `/nodes/{name}/sleep` | Manual control, useful for testing your setup |
-| `GET` `POST` | `/schedules` | List, create (`{"cron": ..., "template": ...}` or `{"cron": ..., "job": {...}}`) |
-| `DELETE` | `/schedules/{id}` | Remove an API-created schedule |
-| `GET` | `/` | Job counts and node status |
-| `GET` | `/healthz` | Liveness, no auth |
+| What you see | Likely cause |
+| --- | --- |
+| Job stays `queued`, node `offline` | No `wake` settings on the node, or the wake isn't reaching it. Try `axon wake <node>`. |
+| Node goes `waking` then `unreachable` | The machine didn't answer in time. Check BIOS and NIC Wake-on-LAN settings, the broadcast address, and that the model server starts at boot without a login. AXON retries after the cooldown. |
+| Node shows `in_use` | The agent reports a person at the machine. `axon nodes` shows why; `axon agent --once` on that machine shows the live signals. |
+| Node shows `no_endpoint` | The machine is on but the model server isn't answering, for example it is booted into another OS. |
+| Job `failed` with a 404 | The node doesn't have that model. `axon check` lists what each node serves. |
+| The PC never goes back to sleep | AXON didn't wake it (it only sleeps machines it woke), the agent isn't running with `--sleep-command`, or jobs are still queued for it. |
+| `error: the hub rejected the API key` | Set `AXON_API_KEY` to match `hub.api_key`. |
 
-Interactive docs are at `/docs`.
+The hub logs every wake, sleep, start and finish, which is the first place to look.
 
-## The agent
+## Reference
 
-Run it on a machine to tell the hub when a person is using it. It uses only the Python standard library and opens no ports.
-
-```bash
-axon agent --hub http://192.168.1.10:8000 --node gaming-pc \
-  --busy-process steam.exe --sleep-command "systemctl suspend"
-```
-
-| Signal | Windows | Linux | macOS |
-| --- | --- | --- | --- |
-| Keyboard and mouse (`--idle-after`, default 5m) | last input time | a graphical session that is active, unlocked and not idle | HID idle time |
-| Full-screen app, game or presentation | yes | no | no |
-| Named processes (`--busy-process`) | yes | yes | yes |
-| GPU load (`--gpu-busy`, default 30%) | `nvidia-smi` | `nvidia-smi` | no |
-
-GPU load alone is ignored while AXON has a job on that node, so its own work is not mistaken for a person. `axon agent --once` prints the current signals and exits.
-
-`--sleep-command` is what runs when the hub asks the machine to sleep (`shutdown: via: agent`). The hub can only ask; the command is whatever you set locally. Examples: `systemctl suspend` on Linux, `shutdown /h` on Windows.
-
-On a dual-boot machine, run the agent on the side without a model server too. The hub then sees the machine as in use, not asleep, and leaves it alone.
-
-On Windows the agent must run in the logged-in user's session (a logon task, not a service) to see input and full-screen state.
-
-## Getting wake and sleep to work
-
-- Enable Wake-on-LAN in the BIOS (often: disable ErP, enable resume by PCI-E) and on the network card (`ethtool -s <nic> wol g` on Linux; "Wake on Magic Packet" on Windows).
-- On Windows, turn off Fast Startup, or wake from a full shutdown will not work.
-- Use your subnet's broadcast address (for example `192.168.1.255`) if the default `255.255.255.255` does not reach the machine.
-- The model server must start at boot without anyone logging in.
-- Test each half on its own with `POST /nodes/<name>/wake` and `/sleep` before relying on it.
-
-## Using a hardware controller
-
-The `url` hooks fit a controller that presses the PC's power button, such as [Sparkplug](https://github.com/ashishkrishnan/sparkplug). On a dual-boot machine it also picks the OS:
-
-```yaml
-nodes:
-  gaming-pc:
-    endpoint: http://192.168.0.10:11434/v1
-    wake:
-      url: http://sparkplug/wake
-      params: {os: ubuntu}
-      headers: {Authorization: "Bearer ${SPARKPLUG_TOKEN}"}   # only if the controller has a token set
-      status_url: http://sparkplug/status
-      restart_url: http://sparkplug/restart                   # optional, see below
-      timeout: 5m
-    shutdown:
-      via: url
-      url: http://sparkplug/shutdown
-      headers: {Authorization: "Bearer ${SPARKPLUG_TOKEN}"}
-      after_idle: 10m
-```
-
-- **Replies.** A hook that answers `409` (already on) or `429` (busy or cooling down) is not an error. AXON keeps resending until the endpoint answers or the wake times out, so a job that arrives during the controller's cooldown starts once the cooldown ends.
-- **`status_url`.** Before waking, AXON asks the controller whether the PC is powered. If it is on but the endpoint is down, AXON sends no wake, shows the node as `no_endpoint`, alerts once, and checks again every minute. It expects JSON with `target.power` set to `on` or `off`.
-- **`restart_url`.** Opt-in. When the PC is on without its endpoint (for example, booted into Windows), a job is waiting, and the agent on that OS reports the machine idle, AXON asks the controller to restart it into the OS named in `params`. It never does this without a live agent report, or while the agent says the machine is in use. Unsaved work in the other OS can be lost, and after the job the PC is shut down, not returned to the other OS. `restart_timeout` (default 8m) is how long AXON waits for the endpoint.
-- **Suspend.** Use the controller's shutdown, or a full power-off, not suspend. A controller that selects the OS by typing into the boot menu cannot tell suspended from off, and would type into the resumed session.
-- **Agent on the other OS.** Run it there too. While it reports, AXON knows the machine is on without asking the controller, and it is what makes `restart_url` usable.
-- **Wake-on-LAN** works too: set `wake.mac` to the controller's virtual MAC for the OS you want.
+- [Configuration](docs/configuration.md): nodes, routes, templates, schedules, hub settings
+- [Jobs and API](docs/jobs-and-api.md): job fields, states, HTTP endpoints
+- [The agent](docs/agent.md): signals and install steps per OS
+- [Wake and sleep](docs/wake-and-sleep.md): Wake-on-LAN setup and hardware controllers
+- [axon.example.yaml](axon.example.yaml): a fuller example config
 
 ## Security
 
-Set `hub.api_key` and keep the hub on your LAN or a VPN. Anyone who can reach it can spend your GPU time and cloud credit, and `image_url` makes the hub fetch URLs on a caller's behalf.
+Set `hub.api_key` and keep the hub on your LAN or a VPN. Anyone who can reach it can spend your GPU time and cloud credit, and `image_url` and `audio_url` make the hub fetch URLs on a caller's behalf.
 
 ## Status
 
-The scheduling logic is covered by tests, and the hub has been run end to end against a stand-in model server (wake hook, job, sleep hook, restart with jobs queued, agent on macOS). Not yet tested on real hardware: Wake-on-LAN delivery, the Windows and Linux presence signals, and the Docker image.
+The scheduling logic is covered by tests, and the hub and CLI have been run end to end against a stand-in model server (wake hook, job, sleep hook, restart with jobs queued, agent on macOS). Not yet tested on real hardware: Wake-on-LAN delivery, the Windows and Linux presence signals, the Windows installer script, the systemd units, the Docker image, and transcription against a real Whisper server.
 
 ## Development
 
