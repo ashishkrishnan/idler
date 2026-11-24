@@ -14,6 +14,15 @@ class FakePower:
         self.wakes = []
         self.sleeps = []
         self.reply = "sent"
+        self.target = None
+        self.restarts = []
+
+    async def target_power(self, wake):
+        return self.target
+
+    async def restart(self, wake):
+        self.restarts.append(wake.restart_url)
+        return "sent"
 
     async def wake(self, wake):
         self.wakes.append(wake.mac or wake.url)
@@ -171,6 +180,94 @@ async def test_machine_running_without_endpoint_is_not_woken():
     await world.tick()
     assert world.power.wakes == ["http://plug/on"]
     assert world.engine.nodes["pc"].status(world.now, 45) == "no_endpoint"
+
+
+HOOKED = {
+    "endpoint": "http://pc/v1",
+    "wake": {"url": "http://plug/wake", "status_url": "http://plug/status", "timeout": 60, "cooldown": 300},
+}
+SWITCHABLE = {"endpoint": "http://pc/v1", "wake": {**HOOKED["wake"], "restart_url": "http://plug/restart", "restart_timeout": 400}}
+
+
+async def test_controller_reporting_off_allows_wake():
+    world = World({"pc": HOOKED})
+    world.power.target = "off"
+    world.submit(node="pc", model="m")
+    await world.tick()
+    assert world.power.wakes == ["http://plug/wake"]
+
+
+async def test_controller_reporting_on_blocks_wake_and_alerts_once():
+    routes = {"r": {"model": "m", "nodes": ["pc", "pi"]}}
+    world = World({"pc": HOOKED, "pi": {**PI, "wake": {"url": "http://plug/pi"}}}, routes)
+    world.power.target = "on"
+    world.submit(route="r")
+    await world.tick()
+    assert world.power.wakes == []
+    assert world.engine.nodes["pc"].status(world.now, 45) == "no_endpoint"
+    await world.tick(1)
+    assert world.power.wakes == ["http://plug/pi"]
+    await world.tick(120)
+    assert len(world.notifier.alerts) == 1
+    assert "another OS" in world.notifier.alerts[0]
+
+
+async def test_wake_resumes_once_controller_reports_off():
+    world = World({"pc": HOOKED})
+    world.power.target = "on"
+    world.submit(node="pc", model="m")
+    await world.tick()
+    world.power.target = "off"
+    await world.tick(61)
+    assert world.power.wakes == ["http://plug/wake"]
+
+
+async def test_idle_machine_in_other_os_is_restarted():
+    world = World({"pc": SWITCHABLE})
+    world.power.target = "on"
+    world.beat("pc", False)
+    job = world.submit(node="pc", model="m")
+    await world.tick()
+    assert world.power.restarts == ["http://plug/restart"]
+    assert world.power.wakes == []
+    assert world.engine.nodes["pc"].status(world.now, 45) == "waking"
+    await world.tick(100)
+    assert world.power.restarts == ["http://plug/restart"]
+    assert world.power.wakes == []
+    world.up.add("pc")
+    await world.tick(5)
+    assert world.job(job).state == "done"
+    assert world.engine.nodes["pc"].woken_by_us
+
+
+async def test_machine_in_use_in_other_os_is_never_restarted():
+    world = World({"pc": SWITCHABLE})
+    world.power.target = "on"
+    world.beat("pc", True)
+    world.submit(node="pc", model="m")
+    await world.tick()
+    assert world.power.restarts == []
+
+
+async def test_no_restart_without_an_agent_report():
+    world = World({"pc": SWITCHABLE})
+    world.power.target = "on"
+    world.submit(node="pc", model="m")
+    await world.tick()
+    assert world.power.restarts == []
+    assert world.power.wakes == []
+
+
+async def test_restart_timeout_alerts():
+    world = World({"pc": SWITCHABLE})
+    world.power.target = "on"
+    world.beat("pc", False)
+    world.submit(node="pc", model="m")
+    await world.tick()
+    await world.tick(200)
+    assert world.notifier.alerts == []
+    await world.tick(201)
+    assert "did not come back from a restart" in world.notifier.alerts[0]
 
 
 async def test_fallback_candidate_only_after_delay():
