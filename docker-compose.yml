@@ -1,0 +1,10 @@
+services:
+  axon:
+    build: .
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./data:/data
