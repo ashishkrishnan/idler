@@ -1,5 +1,5 @@
 services:
-  axon:
+  idler:
     build: .
     restart: unless-stopped
     network_mode: host

@@ -9,4 +9,4 @@ RUN pip install --no-cache-dir .
 
 WORKDIR /data
 EXPOSE 8000
-CMD ["axon", "hub", "-c", "/data/axon.yaml"]
+CMD ["idler", "hub", "-c", "/data/idler.yaml"]
