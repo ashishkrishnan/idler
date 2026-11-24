@@ -121,6 +121,7 @@ class Route(Strict):
 
 
 class JobSpec(Strict):
+    kind: Literal["chat", "embeddings", "transcription"] = "chat"
     route: str | None = None
     node: str | None = None
     model: str | None = None
@@ -130,10 +131,24 @@ class JobSpec(Strict):
     image_url: str | None = None
     messages: list[dict[str, Any]] | None = None
     request: dict[str, Any] | None = None
+    input: str | list[str] | None = None
+    audio: str | None = None
+    audio_url: str | None = None
     priority: int = 0
     ttl: Duration | None = None
     max_attempts: int | None = Field(None, ge=1)
     callback_url: str | None = None
+
+    def missing_content(self) -> str | None:
+        if self.kind == "embeddings":
+            if not self.input and "input" not in (self.request or {}):
+                return "an embeddings job needs input"
+        elif self.kind == "transcription":
+            if not (self.audio or self.audio_url):
+                return "a transcription job needs audio or audio_url"
+        elif not (self.prompt or self.messages or self.request):
+            return "job needs a prompt, messages or a request body"
+        return None
 
     def merged_over(self, base: JobSpec) -> JobSpec:
         return JobSpec(**{**base.model_dump(exclude_unset=True), **self.model_dump(exclude_unset=True)})
@@ -208,8 +223,9 @@ class Config(Strict):
             if template not in self.templates:
                 raise ValueError(f"unknown template {template!r}")
             spec = spec.merged_over(self.templates[template])
-        if not (spec.prompt or spec.messages or spec.request):
-            raise ValueError("job needs a prompt, messages or a request body")
+        problem = spec.missing_content()
+        if problem:
+            raise ValueError(problem)
         self.candidates(spec)
         return spec
 
