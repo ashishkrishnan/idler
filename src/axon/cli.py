@@ -17,6 +17,10 @@ def _parser() -> argparse.ArgumentParser:
     check.add_argument("-c", "--config", default="axon.yaml")
     check.add_argument("--offline", action="store_true", help="validate only, do not contact the nodes")
 
+    init = commands.add_parser("init", help="write a starter config for one model server")
+    init.add_argument("-c", "--config", default="axon.yaml")
+    init.add_argument("--endpoint", default="http://localhost:11434/v1", help="OpenAI-compatible base URL")
+
     commands.add_parser("agent", help="report whether this machine is in use (see: axon agent --help)")
 
     remote = argparse.ArgumentParser(add_help=False)
@@ -77,6 +81,14 @@ def main(argv: list[str] | None = None) -> None:
         agent_main(argv[1:])
         return
     args = _parser().parse_args(argv)
+
+    if args.command == "init":
+        import httpx
+
+        from .doctor import init
+
+        with httpx.Client() as http:
+            sys.exit(init(args.config, args.endpoint, http))
 
     if args.command == "check":
         cfg = _load(args.config)

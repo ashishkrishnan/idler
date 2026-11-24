@@ -1,10 +1,47 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Callable
 
 import httpx
 
 from .config import Config
+
+
+STARTER = """\
+nodes:
+  local:
+    endpoint: {endpoint}
+    # wake:
+    #   mac: "AA:BB:CC:DD:EE:FF"
+    #   broadcast: 192.168.1.255
+    # shutdown:
+    #   via: agent
+    #   after_idle: 10m
+
+routes:
+  default:
+    model: {model}
+    nodes: [local]
+"""
+
+
+def init(path: str, endpoint: str, http: httpx.Client, out: Callable[[str], None] = print) -> int:
+    target = Path(path)
+    if target.exists():
+        out(f"{path} already exists; not overwriting it")
+        return 1
+    endpoint = endpoint.rstrip("/")
+    models = _models(http, endpoint, None)
+    if models:
+        model = models[0]
+        out(f"found {len(models)} models at {endpoint}; using {model} for the default route")
+    else:
+        model = "llama3.2"
+        out(f"nothing answered at {endpoint}; wrote a placeholder model ({model}) for you to edit")
+    target.write_text(STARTER.format(endpoint=endpoint, model=model))
+    out(f"wrote {path}. Next: axon hub -c {path}")
+    return 0
 
 
 def _models(http: httpx.Client, endpoint: str, api_key: str | None) -> list[str] | None:
