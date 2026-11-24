@@ -1,261 +1,209 @@
-# AXON: The Task Queue for Home Labs
+# AXON
 
-AXON is a distributed job queue designed for your home infrastructure. It allows you to run code, analyze images, and render video by routing tasks to the most appropriate machine on your network.
+A job queue for the GPU machines you already own. Submit a prompt now; AXON runs it when the right machine is free, wakes that machine if it is asleep, stays out of the way while someone is using it, and puts it back to sleep afterwards.
 
-Think of it as a **load balancer for your hardware**:
-*   **Heavy jobs** (Video/AI) go to your powerful Gaming PC.
-*   **Light jobs** (Sensors/Voice) go to your Raspberry Pi.
-*   **Gaming Mode:** If you start playing a game, AXON stops sending jobs to your PC.
+It talks to anything with an OpenAI-compatible API (Ollama, llama.cpp, LM Studio, vLLM, LiteLLM, cloud providers). The hub is one Python process with a SQLite file. There is no broker and nothing to install on a machine unless you want presence detection or agent-driven sleep.
 
-## 🧠 Architecture & LiteLLM Integration
+## What it does
 
-AXON uses **LiteLLM** as a central, universal AI proxy. 
+- **Queues jobs durably.** Jobs are stored in SQLite, survive restarts, retry on failure, and can be fetched later or delivered to a callback URL.
+- **Wakes machines on demand.** Wake-on-LAN, or an HTTP hook for a smart plug or boot controller. Packets are resent until the endpoint answers.
+- **Yields to people.** An optional agent reports when someone is at the machine (keyboard and mouse, full-screen apps, named processes, GPU load). AXON will not dispatch to it or wake it, and a running job is cancelled and requeued.
+- **Puts machines back to sleep.** After a quiet period, and by default only if AXON was the one that woke it.
+- **Falls back on a timer.** A route lists nodes in order of preference; each can become eligible only after the job has waited a set time (for example, cloud after 30 minutes).
+- **Runs on a schedule.** Cron entries and reusable job templates.
 
-**Do I need LiteLLM on every node?** 
-**No.** You only need **ONE** central LiteLLM instance on your network.
+It is not a chat proxy. Requests are asynchronous, and responses are not streamed. If you only need a sleeping PC to wake for interactive chat, a wake proxy in front of your model server is the simpler tool.
 
-**How it works:**
-1. **Discovery:** `axon-core` queries your central LiteLLM proxy to find all available models (e.g., `ollama/llama3`, `openai/gpt-4o`).
-2. **Auto-Tagging:** Core automatically maps these models to job types (e.g., `llava` -> `JOB_VISION`).
-3. **Queueing:** When a job is submitted, Core attaches the selected `model_target` and puts it in the Redpanda queue.
-4. **Execution:** The lightweight `axon-agent` on a node (like a Gaming PC or Raspberry Pi) pulls the job, reads the target model, and sends a standard OpenAI API request back to the central LiteLLM proxy. 
-5. **Routing:** LiteLLM handles the complex routing back to the specific local Ollama instance or out to the Cloud.
+## Quick start
 
-This decoupling means your agents are completely "dumb" and extremely lightweight.
-
-### How does LiteLLM know about the Raspberry Pi vs Gaming PC?
-
-**LiteLLM acts as the DNS for your AI models.** While Axon manages hardware states and queues, LiteLLM maintains the physical IP addresses of your models.
-
-You must configure `litellm_config.yaml` to point specific models to specific physical IP addresses on your network. 
-
-**Example `litellm_config.yaml`:**
-```yaml
-model_list:
-  # Edge Node (Raspberry Pi)
-  - model_name: ollama/mistral
-    litellm_params:
-      model: ollama/mistral
-      api_base: http://192.168.1.150:11434 # PI IP
-      
-  # Heavy Node (Gaming PC)
-  - model_name: ollama/llava
-    litellm_params:
-      model: ollama/llava
-      api_base: http://192.168.1.200:11434 # Gaming PC IP
-```
-
-When Axon routes `JOB_VISION` to the heavy queue, the Gaming PC picks it up, asks the central LiteLLM proxy to execute `ollama/llava`, and LiteLLM routes the actual inference *back* to the Gaming PC's IP address.
-
-
-## 🎯 What it does
-
-1.  **Smart Routing:** You submit a job (`JOB_VISION`), AXON sends it to the machine best suited for it.
-2.  **Hardware Control:** If your big server is sleeping, AXON wakes it up (WoL) just for the job.
-3.  **Cloud Fallback:** If all your machines are busy (or gaming), AXON can route the request to OpenAI/Gemini instead.
-4.  **Scheduled Tasks:** Run nightly maintenance or security checks automatically.
-
-## 🚀 Quick Start (Docker Compose)
-
-The easiest way to run AXON is using Docker.
-
-1.  **Configure Environment:**
-    Copy the example config and set your external service IPs (Redpanda/Ollama):
-    ```bash
-    cp .env.example .env
-    # Edit .env with your IPs
-    ```
-
-2.  **Start the Stack:**
-    ```bash
-    docker-compose up -d --build
-    ```
-
-3.  **Submit a Job:**
-    ```bash
-    curl -X POST "http://localhost:8000/submit?job_type=JOB_CODE" \
-         -d '{"prompt": "Write a Python script to sort a list"}'
-    ```
-
-## 🏗️ Deployment Options
-
-### 1. Standard (Docker Compose)
-Run everything on a single server or use `compose.agent.yml` to run Agents on different machines.
-
-### 2. Hybrid (Kubernetes Core + Metal Agents)
-For advanced users, you can run the "Brain" (Core + Redpanda) on a Kubernetes cluster, while keeping the "Limbs" (Agents) on bare metal (Gaming PCs, Pis).
-
-**Why?**
-*   **K8s** provides stability for the API and Queue.
-*   **Bare Metal** allows Agents to easily check hardware state (GPU usage, running processes) without fighting container isolation.
-
-**Deploy to K8s:**
 ```bash
-kubectl apply -f k8s/namespace.yaml
-kubectl apply -f k8s/configmap.yaml
-kubectl apply -f k8s/redpanda.yaml
-kubectl apply -f k8s/axon-core.yaml
+pip install .
+cp axon.example.yaml axon.yaml   # edit nodes and routes
+axon check -c axon.yaml
+axon hub -c axon.yaml
 ```
 
-## 🔌 Integrating High-Performance Hardware (DGX/Grace Blackwell)
+Submit a job and wait up to 60 seconds for it:
 
-If you have specialized compute hardware (like an NVIDIA DGX or Grace Blackwell system), you should treat it as a **Networked Inference Engine**.
+```bash
+curl -X POST 'http://localhost:8000/jobs?wait=60' \
+  -H 'Content-Type: application/json' \
+  -d '{"route": "code", "prompt": "Write a function that merges two sorted lists"}'
+```
 
-**Do not install AXON directly on the bare metal** of these appliances if they run specialized OSs (DGX OS, Base Command). Instead:
+Or submit and collect later:
 
-1.  **Run Inference Native:** Ensure your LLM stack (Ollama, vLLM, Triton) is running on the DGX and exposed on the network (e.g., `10.0.0.50:11434`).
-2.  **Run Proxy Agent:** Run an `axon-agent` container on a nearby server (or sidecar) configured to point to the DGX.
+```bash
+curl -X POST http://localhost:8000/jobs -H 'Content-Type: application/json' \
+  -d '{"route": "vision", "prompt": "What is this?", "image_url": "http://192.168.1.60/snapshot.jpg"}'
+curl http://localhost:8000/jobs/<id>
+```
+
+With Docker, put `axon.yaml` in `./data` and run `docker compose up -d`. Host networking is used so Wake-on-LAN broadcasts reach your LAN; that works on Linux hosts only.
+
+## Configuration
+
+`axon.yaml` has five sections. `${VAR}` and `${VAR:-default}` are read from the environment. Durations accept `30s`, `10m`, `2h`. Unknown keys are rejected.
+
+### nodes
 
 ```yaml
-# In compose.agent.yml
-environment:
-  - AXON_MODE=worker
-  - AXON_LITELLM_URL=http://10.0.0.50:4000 # Point to central LiteLLM proxy
-  - AXON_LITELLM_KEY=sk-your-token
+nodes:
+  gaming-pc:
+    endpoint: http://192.168.1.200:11434/v1   # OpenAI-compatible base URL
+    api_key: ...                              # optional
+    models: [llava, qwen2.5-coder]            # optional; discovered from /models if omitted
+    concurrency: 1                            # jobs at once
+    timeout: 10m                              # per request
+    when_busy: requeue                        # or "finish": let a running job complete
+    always_on: false                          # true for cloud: never probed, woken or slept
+    wake:
+      mac: "AA:BB:CC:DD:EE:FF"                # Wake-on-LAN
+      broadcast: 192.168.1.255
+      url: http://192.168.1.50/wake           # and/or an HTTP POST hook
+      params: {os: ubuntu}                    # query parameters for the hook
+      timeout: 4m                             # give up after this long
+      resend: 15s
+      cooldown: 10m                           # wait before trying again after a failed wake
+    shutdown:
+      via: agent                              # agent | url | command
+      url: http://192.168.1.50/off            # for via: url
+      command: [ssh, pc, systemctl, suspend]  # for via: command, run on the hub
+      after_idle: 10m
+      only_if_woken: true                     # never sleep a machine a person turned on
 ```
 
-**Benefit:** AXON manages the queue. If you send 50 jobs, AXON holds them in Redpanda and feeds them to the DGX one by one (or as configured), preventing OOM crashes on the expensive hardware.
+A node is online when `GET {endpoint}/models` returns 200.
 
-## 📡 API Usage & Templates
+### routes
 
-The Core exposes a REST API at `http://localhost:8000`.
-
-### 1. Check Status
-```bash
-curl http://localhost:8000/
-# Output: {"status": "online", "system": "AXON Orchestrator"}
+```yaml
+routes:
+  code:
+    model: qwen2.5-coder
+    nodes:
+      - gaming-pc
+      - node: cloud
+        model: gpt-4o-mini
+        after: 30m
 ```
 
-### 2. Submit Realtime Jobs
-**Text/Code Generation (Llama3):**
-```bash
-curl -X POST "http://localhost:8000/submit?job_type=JOB_CODE" \
-  -H "Content-Type: application/json" \
-  -d '{"prompt": "Write a Python function to calculate Fibonacci numbers"}'
+Nodes are tried in order. The first one that is online, free and not in use gets the job. If none is ready, the first one that can be woken is woken. A node with `after` is ignored until the job has waited that long. A route named `default` is used when a job names no route, node or model.
+
+A job can also skip routes: `{"node": "pi", "model": "gemma3:1b", ...}` targets one node, and `{"model": "llava", ...}` uses any node that lists that model.
+
+### templates and schedules
+
+```yaml
+templates:
+  camera-check:
+    route: vision
+    prompt: Is there a person in this image?
+    image_url: http://192.168.1.60/snapshot.jpg
+
+schedules:
+  - cron: "0 * * * *"
+    template: camera-check
 ```
 
-**Vision Analysis (LLaVA):**
-```bash
-curl -X POST "http://localhost:8000/submit?job_type=JOB_VISION" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "prompt": "What is in this image?",
-    "image": "iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAYAAACNbyblAAAAHElEQVQI12P4//8/w38GIAXDIBKE0DHxgljNBAAO9TXL0Y4OHwAAAABJRU5ErkJggg=="
-  }'
-```
+Fields sent with a job override the template. Schedules can also be created through the API; those persist in the database.
 
-### 3. Job Templates (Predefined Sets)
-Define recurring or complex jobs in `axon-core/templates.json` and invoke them by ID.
+### hub
 
-**Template Definition:**
-```json
-"nightly_render": {
-  "job_type": "JOB_VIDEO",
-  "payload": { "bucket_path": "dailies/latest.mp4", "preset": "1080p" }
-}
-```
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `host`, `port` | `0.0.0.0`, `8000` | Listen address |
+| `database` | `axon.db` | SQLite file |
+| `api_key` | none | Require `Authorization: Bearer <key>` on everything except `/healthz` |
+| `notify_webhook` | none | POSTs `{"text": ...}` when a job fails or a wake times out (Slack-compatible) |
+| `max_attempts` | `3` | Tries per job; being preempted does not count |
+| `retry_backoff` | `15s` | Multiplied by the attempt number |
+| `agent_ttl` | `45s` | An agent report older than this is ignored |
+| `startup_grace` | `15s` | After starting, wait this long for agents before dispatching or waking |
 
-**Invoke via API:**
-```bash
-# Run immediately
-curl -X POST "http://localhost:8000/submit?template_id=nightly_render"
+## Jobs
 
-# Override at runtime
-curl -X POST "http://localhost:8000/submit?template_id=nightly_render" \
-     -d '{ "preset": "4k_hevc" }'
-```
+| Field | Meaning |
+| --- | --- |
+| `route` / `node` / `model` | Where to run |
+| `template` | Start from a template |
+| `prompt`, `system` | Simple text request |
+| `image` | Base64 image or data URI, sent with the prompt |
+| `image_url` | Fetched by the hub when the job runs and sent inline (20 MB limit) |
+| `messages` | Full chat messages, used as given |
+| `request` | A complete chat-completions body, passed through (model is overridden) |
+| `priority` | Higher runs first |
+| `ttl` | Fail the job if it has not started within this time |
+| `max_attempts` | Override the hub default |
+| `callback_url` | POSTed the job when it finishes |
 
-### 4. Schedule Recurring Jobs (Cron)
-Automate tasks using Cron syntax.
+States are `queued`, `running`, `done`, `failed`, `cancelled`. Server errors, timeouts and connection failures are retried; other 4xx responses fail the job at once.
 
-**Ad-Hoc Schedule:**
-```bash
-# Run vision check every day at 8 AM
-curl -X POST "http://localhost:8000/schedule?job_type=JOB_VISION&cron=0%208%20*%20*%20*" \
-  -d '{ "bucket_path": "security/cam01_latest.jpg" }'
-```
+## API
 
-**Template Schedule:**
-```bash
-# Run nightly render template at 2 AM
-curl -X POST "http://localhost:8000/schedule?template_id=nightly_render&cron=0%202%20*%20*%20*"
-```
+| Method | Path | |
+| --- | --- | --- |
+| `POST` | `/jobs?wait=<seconds>` | Submit; optionally hold the request until it finishes (max 300) |
+| `GET` | `/jobs?state=&limit=` | List |
+| `GET` | `/jobs/{id}` | Detail, including the full model response |
+| `DELETE` | `/jobs/{id}` | Cancel |
+| `GET` | `/nodes` | Status: `online`, `in_use`, `waking`, `going_to_sleep`, `offline`, `unreachable` |
+| `POST` | `/nodes/{name}/wake`, `/nodes/{name}/sleep` | Manual control, useful for testing your setup |
+| `GET` `POST` | `/schedules` | List, create (`{"cron": ..., "template": ...}` or `{"cron": ..., "job": {...}}`) |
+| `DELETE` | `/schedules/{id}` | Remove an API-created schedule |
+| `GET` | `/` | Job counts and node status |
+| `GET` | `/healthz` | Liveness, no auth |
 
-## ⚙️ Configuration
+Interactive docs are at `/docs`.
 
-### Environment Variables (`.env`)
-*   `REDPANDA_BROKERS`: IP of your Kafka broker (e.g., `192.168.1.100:9092`).
-*   `AXON_LITELLM_URL`: IP of your central LiteLLM proxy (e.g., `http://192.168.1.100:4000`).
-*   `AXON_LITELLM_KEY`: API token for LiteLLM.
-*   `AXON_S3_ENDPOINT`: URL of MinIO (e.g., `http://192.168.1.100:9000`).
+## The agent
 
-### Policy Configuration (`axon-core/settings.json`)
-Define how jobs move through your system:
-```json
-{
-  "routing_rules": {
-    "code": { "preferred": "COMPUTE_HEAVY", "fallback": ["COMPUTE_CLOUD"] },
-    "video": { "preferred": "COMPUTE_HEAVY", "fallback": [] }
-  }
-}
-```
-
-## 🔌 Hardware Control (Generic IP)
-
-AXON can automatically wake up dormant nodes when jobs arrive. This is configured per "Compute Type" in `settings.json`.
-
-```json
-"infrastructure": {
-  "COMPUTE_HEAVY": {
-    "wake_on_demand": true,
-    "wake_endpoint": "http://192.168.1.50:80/wake",
-    "shutdown_endpoint": "http://192.168.1.50:80/shutdown",
-    "wake_params": { "os": "ubuntu" } 
-  }
-}
-```
-
-The `wake_endpoint` can point to any HTTP-triggered hardware controller (Sparkplug, custom ESP32, etc.) that accepts wake commands.
-
-## 🗄️ Large Data Support (S3/MinIO)
-
-AXON supports processing large files by fetching them directly from S3/MinIO or URLs.
-
-**Example: Analyze Image from URL**
-```bash
-curl -X POST "http://localhost:8000/submit?job_type=JOB_VISION" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "prompt": "What landmark is this?",
-    "url": "https://upload.wikimedia.org/wikipedia/commons/e/e6/Paris_Night.jpg"
-  }'
-```
-
-## 🧪 Testing
-
-### Unit Tests
-Run the mocked test suite (no Docker required):
-```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r test-requirements.txt
-pytest tests/unit
-```
-
-### Integration Tests
-Verify the full system loop (Docker required). This spins up an isolated test stack (with mock Redpanda/Ollama) and runs end-to-end scenarios.
+Run it on a machine to tell the hub when a person is using it. It uses only the Python standard library and opens no ports.
 
 ```bash
-# 1. Ensure Docker is running
-docker ps
-
-# 2. Run the integration suite
-# This will automatically spin up the test stack defined in tests/integration/docker-compose.test.yml
-pytest tests/integration/test_system.py
+axon agent --hub http://192.168.1.10:8000 --node gaming-pc \
+  --busy-process steam.exe --sleep-command "systemctl suspend"
 ```
 
-> **Note for macOS/Colima Users:**
-> You may need to set the socket path if tests fail to connect to Docker:
-> `export DOCKER_HOST="unix://${HOME}/.colima/default/docker.sock"`
+| Signal | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| Keyboard and mouse (`--idle-after`, default 5m) | last input time | a graphical session that is active, unlocked and not idle | HID idle time |
+| Full-screen app, game or presentation | yes | no | no |
+| Named processes (`--busy-process`) | yes | yes | yes |
+| GPU load (`--gpu-busy`, default 30%) | `nvidia-smi` | `nvidia-smi` | no |
 
-## 📄 License
+GPU load alone is ignored while AXON has a job on that node, so its own work is not mistaken for a person. `axon agent --once` prints the current signals and exits.
+
+`--sleep-command` is what runs when the hub asks the machine to sleep (`shutdown: via: agent`). The hub can only ask; the command is whatever you set locally. Examples: `systemctl suspend` on Linux, `shutdown /h` on Windows.
+
+On a dual-boot machine, run the agent on the side without a model server too. The hub then sees the machine as in use, not asleep, and leaves it alone.
+
+On Windows the agent must run in the logged-in user's session (a logon task, not a service) to see input and full-screen state.
+
+## Getting wake and sleep to work
+
+- Enable Wake-on-LAN in the BIOS (often: disable ErP, enable resume by PCI-E) and on the network card (`ethtool -s <nic> wol g` on Linux; "Wake on Magic Packet" on Windows).
+- On Windows, turn off Fast Startup, or wake from a full shutdown will not work.
+- Use your subnet's broadcast address (for example `192.168.1.255`) if the default `255.255.255.255` does not reach the machine.
+- The model server must start at boot without anyone logging in.
+- Test each half on its own with `POST /nodes/<name>/wake` and `/sleep` before relying on it.
+
+## Security
+
+Set `hub.api_key` and keep the hub on your LAN or a VPN. Anyone who can reach it can spend your GPU time and cloud credit, and `image_url` makes the hub fetch URLs on a caller's behalf.
+
+## Status
+
+The scheduling logic is covered by tests, and the hub has been run end to end against a stand-in model server (wake hook, job, sleep hook, restart with jobs queued, agent on macOS). Not yet tested on real hardware: Wake-on-LAN delivery, the Windows and Linux presence signals, and the Docker image.
+
+## Development
+
+```bash
+python -m venv .venv && .venv/bin/pip install -e '.[dev]'
+.venv/bin/pytest
+```
+
+## License
+
 Apache 2.0
