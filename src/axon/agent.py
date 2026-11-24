@@ -31,11 +31,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--api-key", default=os.environ.get("AXON_API_KEY"))
     parser.add_argument("--interval", type=duration, default=10)
     parser.add_argument("--idle-after", type=duration, default=300, help="keyboard/mouse quiet time before idle; 0 disables")
-    parser.add_argument("--busy-process", action="append", default=[], help="process name that means in use; repeatable")
+    parser.add_argument(
+        "--busy-process",
+        action="append",
+        default=[name for name in os.environ.get("AXON_BUSY_PROCESSES", "").split(",") if name.strip()],
+        help="process name that means in use; repeatable",
+    )
     parser.add_argument("--gpu-busy", type=int, default=30, help="GPU utilisation percent that means in use; 0 disables")
     parser.add_argument("--no-fullscreen", action="store_true", help="ignore full-screen apps (Windows)")
     parser.add_argument("--hold", type=duration, default=60, help="stay in use this long after the last signal")
-    parser.add_argument("--sleep-command", help="command to run when the hub asks this machine to sleep")
+    parser.add_argument(
+        "--sleep-command",
+        default=os.environ.get("AXON_SLEEP_COMMAND"),
+        help="command to run when the hub asks this machine to sleep",
+    )
     parser.add_argument("--once", action="store_true", help="print the current signals and exit")
     args = parser.parse_args(argv)
     if not args.once and not (args.hub and args.node):
