@@ -1,6 +1,6 @@
 # Configuration
 
-`axon.yaml` has five sections. `${VAR}` and `${VAR:-default}` are read from the environment. Durations accept `30s`, `10m`, `2h`. Unknown keys are rejected.
+`idler.yaml` has five sections. `${VAR}` and `${VAR:-default}` are read from the environment. Durations accept `30s`, `10m`, `2h`. Unknown keys are rejected.
 
 ### nodes
 
@@ -71,7 +71,7 @@ Fields sent with a job override the template. Schedules can also be created thro
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `host`, `port` | `0.0.0.0`, `8000` | Listen address |
-| `database` | `axon.db` | SQLite file |
+| `database` | `idler.db` | SQLite file |
 | `api_key` | none | Require `Authorization: Bearer <key>` on everything except `/healthz` |
 | `notify_webhook` | none | POSTs `{"text": ...}` when a job fails or a wake times out (Slack-compatible) |
 | `max_attempts` | `3` | Tries per job; being preempted does not count |
