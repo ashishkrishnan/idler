@@ -222,6 +222,24 @@ async def test_wake_resumes_once_controller_reports_off():
     assert world.power.wakes == ["http://plug/wake"]
 
 
+async def test_controller_is_asked_again_before_every_wake():
+    world = World({"pc": HOOKED})
+    world.power.target = "off"
+    first = world.submit(node="pc", model="m")
+    await world.tick()
+    world.up.add("pc")
+    await world.tick(2)
+    assert world.job(first).state == "done"
+    world.up.discard("pc")
+    await world.tick(2)
+    await world.tick(2)
+    world.power.target = "on"
+    world.submit(node="pc", model="m")
+    await world.tick(2)
+    assert world.power.wakes == ["http://plug/wake"]
+    assert world.engine.nodes["pc"].status(world.now, 45) == "no_endpoint"
+
+
 async def test_idle_machine_in_other_os_is_restarted():
     world = World({"pc": SWITCHABLE})
     world.power.target = "on"

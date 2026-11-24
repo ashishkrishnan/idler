@@ -20,7 +20,6 @@ log = logging.getLogger("idler")
 
 SLEEP_RESEND = 120
 PROBE_TIMEOUT = 3
-POWER_CHECK_INTERVAL = 15
 ELSEWHERE_RECHECK = 60
 OWN_LOAD_GRACE = 30
 
@@ -45,8 +44,6 @@ class NodeRuntime:
         self.wake_alerted = False
         self.restarting = False
         self.elsewhere = False
-        self.power_state: str | None = None
-        self.power_checked_at = 0.0
         self.woken_by_us = False
         self.last_active = 0.0
         self.sleep_sent_at = 0.0
@@ -393,10 +390,8 @@ class Engine:
     async def _begin_wake(self, node: NodeRuntime, now: float) -> None:
         wake = node.cfg.wake
         agent_idle = node.agent_alive(now, self.cfg.hub.agent_ttl)
-        if wake.status_url and now - node.power_checked_at >= POWER_CHECK_INTERVAL:
-            node.power_state = await self.power.target_power(wake)
-            node.power_checked_at = now
-        if not agent_idle and not (wake.status_url and node.power_state == "on"):
+        powered = wake.status_url is not None and await self.power.target_power(wake) == "on"
+        if not agent_idle and not powered:
             node.elsewhere = False
             await self._send_wake(node, now)
             return
