@@ -1,10 +1,10 @@
 [Unit]
-Description=AXON agent
+Description=Idler agent
 After=network-online.target
 
 [Service]
-EnvironmentFile=%h/.config/axon/agent.env
-ExecStart=%h/.local/bin/axon agent
+EnvironmentFile=%h/.config/idler/agent.env
+ExecStart=%h/.local/bin/idler agent
 Restart=always
 RestartSec=10
 
