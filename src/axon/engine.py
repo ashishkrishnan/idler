@@ -19,6 +19,7 @@ log = logging.getLogger("axon")
 
 SLEEP_RESEND = 120
 PROBE_TIMEOUT = 3
+OWN_LOAD_GRACE = 30
 
 
 def next_cron(cron: str, now: float) -> float:
@@ -141,7 +142,11 @@ class Engine:
 
     def heartbeat(self, name: str, busy: bool, reasons: list[str], os_name: str | None) -> dict[str, Any]:
         node = self.nodes[name]
-        node.agent_seen = self.clock()
+        now = self.clock()
+        own_load = bool(node.running) or now - node.last_active < OWN_LOAD_GRACE
+        if busy and own_load and all(reason.startswith("gpu") for reason in reasons):
+            busy = False
+        node.agent_seen = now
         node.agent_busy = busy
         node.agent_reasons = reasons
         node.agent_os = os_name

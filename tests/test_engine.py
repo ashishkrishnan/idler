@@ -215,6 +215,33 @@ async def test_running_job_preempted_when_someone_sits_down():
     assert len(world.calls) == 2
 
 
+async def test_gpu_load_from_own_job_is_not_a_person():
+    world = World({"pc": PC})
+    world.up.add("pc")
+    world.gate = asyncio.Event()
+    job = world.submit(node="pc", model="m")
+    await world.tick(settle=False)
+    await asyncio.sleep(0.01)
+    world.beat("pc", True, reasons=("gpu:97%",))
+    await world.tick(1, settle=False)
+    assert world.job(job).state == "running"
+    world.beat("pc", True, reasons=("gpu:97%", "fullscreen"))
+    await world.tick(1)
+    assert world.job(job).state == "queued"
+    world.gate.set()
+
+
+async def test_gpu_load_without_own_job_blocks_node():
+    world = World({"pc": PC})
+    world.up.add("pc")
+    await world.tick()
+    await world.tick(31)
+    world.beat("pc", True, reasons=("gpu:97%",))
+    job = world.submit(node="pc", model="m")
+    await world.tick(1)
+    assert world.job(job).state == "queued"
+
+
 async def test_when_busy_finish_lets_job_complete():
     world = World({"pc": {**PC, "when_busy": "finish"}})
     world.up.add("pc")
