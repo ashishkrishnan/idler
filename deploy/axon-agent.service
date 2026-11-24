@@ -1,0 +1,12 @@
+[Unit]
+Description=AXON agent
+After=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/axon/agent.env
+ExecStart=%h/.local/bin/axon agent
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
