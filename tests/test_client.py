@@ -83,7 +83,7 @@ def test_build_job_variants(tmp_path):
     picture.write_bytes(b"JPG")
     encoded = base64.b64encode(b"JPG").decode()
     assert job_for("hi", "-r", "code", "--priority", "3") == {"route": "code", "priority": 3, "prompt": "hi"}
-    assert job_for("-", stdin=lambda: "from pipe") == {"prompt": "from pipe"}
+    assert job_for("-", stdin=lambda: "from pipe\n") == {"prompt": "from pipe"}
     assert job_for("what", "--image", str(picture)) == {"prompt": "what", "image": encoded}
     assert job_for("what", "--image", "http://cam/x.jpg") == {"prompt": "what", "image_url": "http://cam/x.jpg"}
     assert job_for("some text", "--embed") == {"kind": "embeddings", "input": "some text"}
@@ -104,6 +104,34 @@ def probe(cfg, up):
     lines = []
     problems = doctor.probe(Config.model_validate(cfg), httpx.Client(transport=httpx.MockTransport(handler)), lines.append)
     return problems, lines
+
+
+def test_init_writes_config_using_discovered_model(tmp_path):
+    def handler(request):
+        return httpx.Response(200, json={"data": [{"id": "qwen3"}, {"id": "llava"}]})
+
+    path = tmp_path / "axon.yaml"
+    lines = []
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    assert doctor.init(str(path), "http://pc:11434/v1/", http, lines.append) == 0
+    from axon.config import load
+
+    cfg = load(path)
+    assert cfg.nodes["local"].endpoint == "http://pc:11434/v1"
+    assert cfg.routes["default"].model == "qwen3"
+    assert doctor.init(str(path), "http://pc:11434/v1", http, lines.append) == 1
+    assert "not overwriting" in lines[-1]
+
+
+def test_init_falls_back_to_placeholder_model(tmp_path):
+    def handler(request):
+        raise httpx.ConnectError("down")
+
+    path = tmp_path / "axon.yaml"
+    lines = []
+    assert doctor.init(str(path), "http://pc/v1", httpx.Client(transport=httpx.MockTransport(handler)), lines.append) == 0
+    assert "placeholder" in lines[0]
+    assert "llama3.2" in path.read_text()
 
 
 def test_check_reports_models_and_missing_route_model():
