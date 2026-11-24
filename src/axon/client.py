@@ -77,7 +77,7 @@ def build_job(args: argparse.Namespace, stdin: Callable[[], str] = sys.stdin.rea
         value = getattr(args, field)
         if value is not None:
             job[field] = value
-    text = stdin() if args.prompt == "-" else args.prompt
+    text = stdin().strip() if args.prompt == "-" else args.prompt
     if args.transcribe:
         job["kind"] = "transcription"
         job["audio_url" if _is_url(args.transcribe) else "audio"] = (
