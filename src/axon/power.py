@@ -19,7 +19,7 @@ class Power:
             await asyncio.to_thread(wol.send, wake.mac, wake.broadcast, wake.port)
         if not wake.url:
             return "sent"
-        response = await self._client.post(wake.url, params=wake.params, timeout=5)
+        response = await self._client.post(wake.url, params=wake.params, headers=wake.headers, timeout=5)
         if response.status_code in _HOOK_REPLIES:
             return _HOOK_REPLIES[response.status_code]
         response.raise_for_status()
@@ -27,7 +27,7 @@ class Power:
 
     async def sleep(self, shutdown: Shutdown) -> None:
         if shutdown.via == "url":
-            response = await self._client.post(shutdown.url, timeout=5)
+            response = await self._client.post(shutdown.url, params=shutdown.params, headers=shutdown.headers, timeout=5)
             if response.status_code not in _HOOK_REPLIES:
                 response.raise_for_status()
         elif shutdown.via == "command":

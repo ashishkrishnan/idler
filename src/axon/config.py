@@ -38,6 +38,7 @@ class Wake(Strict):
     port: int = 9
     url: str | None = None
     params: dict[str, str] = {}
+    headers: dict[str, str] = {}
     timeout: Duration = 240
     resend: Duration = 15
     cooldown: Duration = 600
@@ -62,6 +63,8 @@ class Wake(Strict):
 class Shutdown(Strict):
     via: Literal["agent", "url", "command"]
     url: str | None = None
+    params: dict[str, str] = {}
+    headers: dict[str, str] = {}
     command: list[str] | None = None
     after_idle: Duration = 600
     only_if_woken: bool = True
