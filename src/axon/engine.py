@@ -353,10 +353,13 @@ class Engine:
             node.waking_since = now
             node.woken_by_us = not manual
             log.info("waking node %s", node.name)
+        self._spawn(self._guard(f"wake of {node.name}", self.power.wake(node.cfg.wake)))
+
+    async def _guard(self, what: str, action) -> None:
         try:
-            await self.power.wake(node.cfg.wake)
+            await action
         except Exception as exc:
-            log.warning("wake of %s failed: %r", node.name, exc)
+            log.warning("%s failed: %r", what, exc)
 
     async def _wake(self, wanted: set[str], now: float) -> None:
         for name in wanted:
@@ -381,10 +384,7 @@ class Engine:
         if node.cfg.shutdown.via == "agent":
             node.pending_action = "sleep"
             return
-        try:
-            await self.power.sleep(node.cfg.shutdown)
-        except Exception as exc:
-            log.warning("sleep of %s failed: %r", node.name, exc)
+        self._spawn(self._guard(f"sleep of {node.name}", self.power.sleep(node.cfg.shutdown)))
 
     async def _sleep(self, demand: set[str], now: float) -> None:
         for node in self.nodes.values():
