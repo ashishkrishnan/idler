@@ -1,0 +1,55 @@
+hub:
+  port: 8000
+  database: axon.db
+  api_key: ${AXON_API_KEY:-}
+  notify_webhook: ${AXON_NOTIFY_WEBHOOK:-}
+
+nodes:
+  gaming-pc:
+    endpoint: http://192.168.1.200:11434/v1
+    wake:
+      mac: "AA:BB:CC:DD:EE:FF"
+      broadcast: 192.168.1.255
+    shutdown:
+      via: agent
+      after_idle: 10m
+
+  pi:
+    endpoint: http://192.168.1.150:11434/v1
+    models: [gemma3:1b]
+
+  cloud:
+    endpoint: https://api.openai.com/v1
+    api_key: ${OPENAI_API_KEY:-}
+    always_on: true
+
+routes:
+  default:
+    model: llama3.2
+    nodes: [gaming-pc]
+
+  code:
+    model: qwen2.5-coder
+    nodes:
+      - gaming-pc
+      - node: cloud
+        model: gpt-4o-mini
+        after: 30m
+
+  vision:
+    model: llava
+    nodes: [gaming-pc]
+
+  quick:
+    model: gemma3:1b
+    nodes: [pi]
+
+templates:
+  camera-check:
+    route: vision
+    prompt: Is there a person in this image? Answer yes or no, then describe what you see.
+    image_url: http://192.168.1.60/snapshot.jpg
+
+schedules:
+  - cron: "0 * * * *"
+    template: camera-check
