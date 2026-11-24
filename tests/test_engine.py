@@ -13,9 +13,11 @@ class FakePower:
     def __init__(self):
         self.wakes = []
         self.sleeps = []
+        self.reply = "sent"
 
     async def wake(self, wake):
         self.wakes.append(wake.mac or wake.url)
+        return self.reply
 
     async def sleep(self, shutdown):
         self.sleeps.append(shutdown.via)
@@ -140,6 +142,35 @@ async def test_wake_timeout_alerts_and_cools_down():
     await world.tick(250)
     assert len(world.power.wakes) == sent + 1
     assert world.job(job).state == "queued"
+
+
+async def test_repeated_wake_failures_alert_once():
+    world = World({"pc": PC})
+    world.submit(node="pc", model="m")
+    await world.tick()
+    await world.tick(61)
+    await world.tick(301)
+    await world.tick(61)
+    assert len(world.notifier.alerts) == 1
+
+
+async def test_hook_saying_already_on_changes_the_alert():
+    world = World({"pc": PC})
+    world.power.reply = "already_on"
+    world.submit(node="pc", model="m")
+    await world.tick()
+    await world.tick(61)
+    assert "powered on but its endpoint did not answer" in world.notifier.alerts[0]
+
+
+async def test_machine_running_without_endpoint_is_not_woken():
+    routes = {"r": {"model": "m", "nodes": ["pc", "pi"]}}
+    world = World({"pc": PC, "pi": {**PI, "wake": {"url": "http://plug/on"}}}, routes)
+    world.beat("pc", False)
+    world.submit(route="r")
+    await world.tick()
+    assert world.power.wakes == ["http://plug/on"]
+    assert world.engine.nodes["pc"].status(world.now, 45) == "no_endpoint"
 
 
 async def test_fallback_candidate_only_after_delay():

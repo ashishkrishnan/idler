@@ -38,6 +38,8 @@ class NodeRuntime:
         self.waking_since: float | None = None
         self.wake_sent_at = 0.0
         self.wake_blocked_until = 0.0
+        self.wake_reply: str | None = None
+        self.wake_alerted = False
         self.woken_by_us = False
         self.last_active = 0.0
         self.sleep_sent_at = 0.0
@@ -67,6 +69,8 @@ class NodeRuntime:
             return "going_to_sleep" if self.going_down(now) else "online"
         if self.waking_since is not None:
             return "waking"
+        if self.agent_alive(now, ttl):
+            return "no_endpoint"
         if now < self.wake_blocked_until:
             return "unreachable"
         return "offline"
@@ -227,6 +231,7 @@ class Engine:
             node.failures = 0
             node.discovered = models
             node.waking_since = None
+            node.wake_alerted = False
             if not node.online:
                 log.info("node %s is online", node.name)
                 node.online = True
@@ -302,6 +307,8 @@ class Engine:
                     continue
                 if node.online or node.waking_since is not None:
                     break
+                if node.agent_alive(now, ttl):
+                    continue
                 if node.cfg.wake and now >= node.wake_blocked_until:
                     wanted.add(node.name)
                     break
@@ -357,7 +364,14 @@ class Engine:
             node.waking_since = now
             node.woken_by_us = not manual
             log.info("waking node %s", node.name)
-        self._spawn(self._guard(f"wake of {node.name}", self.power.wake(node.cfg.wake)))
+        self._spawn(self._do_wake(node))
+
+    async def _do_wake(self, node: NodeRuntime) -> None:
+        try:
+            node.wake_reply = await self.power.wake(node.cfg.wake)
+        except Exception as exc:
+            node.wake_reply = None
+            log.warning("wake of %s failed: %r", node.name, exc)
 
     async def _guard(self, what: str, action) -> None:
         try:
@@ -375,10 +389,17 @@ class Engine:
                 node.waking_since = None
                 node.woken_by_us = False
                 node.wake_blocked_until = now + node.cfg.wake.cooldown
-                await self.notifier.alert(
-                    f"node {node.name} did not wake within {node.cfg.wake.timeout:.0f}s; "
-                    f"retrying in {node.cfg.wake.cooldown:.0f}s"
-                )
+                if not node.wake_alerted:
+                    node.wake_alerted = True
+                    problem = (
+                        "is powered on but its endpoint did not answer"
+                        if node.wake_reply == "already_on"
+                        else "did not wake"
+                    )
+                    await self.notifier.alert(
+                        f"node {node.name} {problem} within {node.cfg.wake.timeout:.0f}s; "
+                        f"retrying every {node.cfg.wake.cooldown:.0f}s"
+                    )
             elif now - node.wake_sent_at >= node.cfg.wake.resend:
                 await self._send_wake(node, now)
 
