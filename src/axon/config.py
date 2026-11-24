@@ -39,6 +39,9 @@ class Wake(Strict):
     url: str | None = None
     params: dict[str, str] = {}
     headers: dict[str, str] = {}
+    status_url: str | None = None
+    restart_url: str | None = None
+    restart_timeout: Duration = 480
     timeout: Duration = 240
     resend: Duration = 15
     cooldown: Duration = 600
@@ -57,6 +60,8 @@ class Wake(Strict):
     def _target(self) -> Wake:
         if not self.mac and not self.url:
             raise ValueError("wake needs a mac or a url")
+        if self.restart_url and not self.status_url:
+            raise ValueError("restart_url needs a status_url")
         return self
 
 

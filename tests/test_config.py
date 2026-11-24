@@ -70,6 +70,7 @@ def test_job_without_content_rejected():
         {"schedules": [{"cron": "0 2 * * *", "template": "ghost"}]},
         {"nodes": {"pc": {"endpoint": "http://pc", "wake": {}}}},
         {"nodes": {"pc": {"endpoint": "http://pc", "wake": {"mac": "zz"}}}},
+        {"nodes": {"pc": {"endpoint": "http://pc", "wake": {"url": "http://p/wake", "restart_url": "http://p/restart"}}}},
         {"nodes": {"pc": {"endpoint": "http://pc", "shutdown": {"via": "url"}}}},
         {"nodes": {"pc": {"endpoint": "http://pc", "typo": 1}}},
     ],
