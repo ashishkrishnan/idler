@@ -13,7 +13,7 @@ import urllib.request
 
 from .presence import SYSTEM, Detector, Settings
 
-log = logging.getLogger("axon.agent")
+log = logging.getLogger("idler.agent")
 _UNITS = {"": 1, "s": 1, "m": 60, "h": 3600}
 
 
@@ -25,16 +25,16 @@ def duration(text: str) -> float:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="axon agent", description="Report whether this machine is in use.")
-    parser.add_argument("--hub", default=os.environ.get("AXON_HUB"), help="hub URL, e.g. http://192.168.1.10:8000")
-    parser.add_argument("--node", default=os.environ.get("AXON_NODE"), help="node name from the hub config")
-    parser.add_argument("--api-key", default=os.environ.get("AXON_API_KEY"))
+    parser = argparse.ArgumentParser(prog="idler agent", description="Report whether this machine is in use.")
+    parser.add_argument("--hub", default=os.environ.get("IDLER_HUB"), help="hub URL, e.g. http://192.168.1.10:8000")
+    parser.add_argument("--node", default=os.environ.get("IDLER_NODE"), help="node name from the hub config")
+    parser.add_argument("--api-key", default=os.environ.get("IDLER_API_KEY"))
     parser.add_argument("--interval", type=duration, default=10)
     parser.add_argument("--idle-after", type=duration, default=300, help="keyboard/mouse quiet time before idle; 0 disables")
     parser.add_argument(
         "--busy-process",
         action="append",
-        default=[name for name in os.environ.get("AXON_BUSY_PROCESSES", "").split(",") if name.strip()],
+        default=[name for name in os.environ.get("IDLER_BUSY_PROCESSES", "").split(",") if name.strip()],
         help="process name that means in use; repeatable",
     )
     parser.add_argument("--gpu-busy", type=int, default=30, help="GPU utilisation percent that means in use; 0 disables")
@@ -42,7 +42,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--hold", type=duration, default=60, help="stay in use this long after the last signal")
     parser.add_argument(
         "--sleep-command",
-        default=os.environ.get("AXON_SLEEP_COMMAND"),
+        default=os.environ.get("IDLER_SLEEP_COMMAND"),
         help="command to run when the hub asks this machine to sleep",
     )
     parser.add_argument("--once", action="store_true", help="print the current signals and exit")

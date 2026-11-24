@@ -176,7 +176,7 @@ class Schedule(Strict):
 class Hub(Strict):
     host: str = "0.0.0.0"
     port: int = 8000
-    database: str = "axon.db"
+    database: str = "idler.db"
     api_key: str | None = None
     notify_webhook: str | None = None
     tick: Duration = 1

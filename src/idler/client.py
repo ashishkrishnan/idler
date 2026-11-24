@@ -28,7 +28,7 @@ def _call(http: httpx.Client, method: str, path: str, **kwargs: Any) -> Any:
     except httpx.HTTPError as exc:
         raise ClientError(f"cannot reach the hub at {http.base_url}: {exc}") from exc
     if response.status_code == 401:
-        raise ClientError("the hub rejected the API key (set --api-key or AXON_API_KEY)")
+        raise ClientError("the hub rejected the API key (set --api-key or IDLER_API_KEY)")
     if response.status_code >= 400:
         try:
             detail = response.json().get("detail", response.text)

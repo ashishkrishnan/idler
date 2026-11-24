@@ -4,9 +4,9 @@ import json
 import httpx
 import pytest
 
-from axon.config import Config, JobSpec
-from axon.engine import Engine, next_cron
-from axon.store import Store
+from idler.config import Config, JobSpec
+from idler.engine import Engine, next_cron
+from idler.store import Store
 
 
 class FakePower:

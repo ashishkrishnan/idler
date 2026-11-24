@@ -64,7 +64,7 @@ def create_app(
         if not hmac.compare_digest(given.encode(), f"Bearer {key}".encode()):
             raise HTTPException(401, "missing or wrong API key")
 
-    app = FastAPI(title="AXON", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="Idler", version=__version__, lifespan=lifespan)
     app.state.engine = engine
     app.state.store = store
     secured = [Depends(authorize)]

@@ -40,7 +40,7 @@ def init(path: str, endpoint: str, http: httpx.Client, out: Callable[[str], None
         model = "llama3.2"
         out(f"nothing answered at {endpoint}; wrote a placeholder model ({model}) for you to edit")
     target.write_text(STARTER.format(endpoint=endpoint, model=model))
-    out(f"wrote {path}. Next: axon hub -c {path}")
+    out(f"wrote {path}. Next: idler hub -c {path}")
     return 0
 
 

@@ -1,5 +1,5 @@
-from axon import presence
-from axon.presence import Detector, Settings
+from idler import presence
+from idler.presence import Detector, Settings
 
 
 class FakeProbes:

@@ -3,9 +3,9 @@ import base64
 import httpx
 import pytest
 
-from axon import client, doctor
-from axon.cli import _parser
-from axon.config import Config
+from idler import client, doctor
+from idler.cli import _parser
+from idler.config import Config
 from tests.test_api import make
 
 
@@ -110,11 +110,11 @@ def test_init_writes_config_using_discovered_model(tmp_path):
     def handler(request):
         return httpx.Response(200, json={"data": [{"id": "qwen3"}, {"id": "llava"}]})
 
-    path = tmp_path / "axon.yaml"
+    path = tmp_path / "idler.yaml"
     lines = []
     http = httpx.Client(transport=httpx.MockTransport(handler))
     assert doctor.init(str(path), "http://pc:11434/v1/", http, lines.append) == 0
-    from axon.config import load
+    from idler.config import load
 
     cfg = load(path)
     assert cfg.nodes["local"].endpoint == "http://pc:11434/v1"
@@ -127,7 +127,7 @@ def test_init_falls_back_to_placeholder_model(tmp_path):
     def handler(request):
         raise httpx.ConnectError("down")
 
-    path = tmp_path / "axon.yaml"
+    path = tmp_path / "idler.yaml"
     lines = []
     assert doctor.init(str(path), "http://pc/v1", httpx.Client(transport=httpx.MockTransport(handler)), lines.append) == 0
     assert "placeholder" in lines[0]

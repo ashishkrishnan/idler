@@ -2,7 +2,7 @@ import socket
 
 import pytest
 
-from axon import wol
+from idler import wol
 
 
 def test_magic_packet_layout():

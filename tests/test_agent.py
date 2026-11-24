@@ -1,11 +1,11 @@
-from axon.agent import duration, parse_args
+from idler.agent import duration, parse_args
 
 
 def test_settings_from_environment(monkeypatch):
-    monkeypatch.setenv("AXON_HUB", "http://hub:8000")
-    monkeypatch.setenv("AXON_NODE", "pc")
-    monkeypatch.setenv("AXON_BUSY_PROCESSES", "steam.exe,obs64.exe")
-    monkeypatch.setenv("AXON_SLEEP_COMMAND", "systemctl poweroff")
+    monkeypatch.setenv("IDLER_HUB", "http://hub:8000")
+    monkeypatch.setenv("IDLER_NODE", "pc")
+    monkeypatch.setenv("IDLER_BUSY_PROCESSES", "steam.exe,obs64.exe")
+    monkeypatch.setenv("IDLER_SLEEP_COMMAND", "systemctl poweroff")
     args = parse_args([])
     assert (args.hub, args.node) == ("http://hub:8000", "pc")
     assert args.busy_process == ["steam.exe", "obs64.exe"]

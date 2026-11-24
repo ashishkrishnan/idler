@@ -15,7 +15,7 @@ from .notify import Notifier
 from .power import Power
 from .store import Job, Store
 
-log = logging.getLogger("axon")
+log = logging.getLogger("idler")
 
 SLEEP_RESEND = 120
 PROBE_TIMEOUT = 3
@@ -178,7 +178,7 @@ class Engine:
                 "models": node.cfg.models or node.discovered,
                 "running": len(node.running),
                 "concurrency": node.cfg.concurrency,
-                "woken_by_axon": node.woken_by_us,
+                "woken_by_idler": node.woken_by_us,
                 "agent": {
                     "seen_seconds_ago": round(now - node.agent_seen, 1),
                     "busy": node.agent_busy,

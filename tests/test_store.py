@@ -1,5 +1,5 @@
-from axon.config import JobSpec
-from axon.store import Store
+from idler.config import JobSpec
+from idler.store import Store
 
 
 def spec(**kwargs):
@@ -67,7 +67,7 @@ def test_recover_requeues_running_jobs():
 
 
 def test_jobs_survive_reopen(tmp_path):
-    path = str(tmp_path / "axon.db")
+    path = str(tmp_path / "idler.db")
     first = Store(path)
     job = first.add(spec(), now=1)
     first.close()

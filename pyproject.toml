@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "axon"
+name = "idler"
 version = "2.0.0"
 description = "Idle-aware job queue for home GPU machines"
 readme = "README.md"
@@ -22,10 +22,10 @@ dependencies = [
 dev = ["pytest>=8", "pytest-asyncio>=0.24"]
 
 [project.scripts]
-axon = "axon.cli:main"
+idler = "idler.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/axon"]
+packages = ["src/idler"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

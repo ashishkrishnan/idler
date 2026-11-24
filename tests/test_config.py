@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from axon.config import Config, JobSpec, load, parse_duration
+from idler.config import Config, JobSpec, load, parse_duration
 
 BASE = {
     "nodes": {
@@ -94,7 +94,7 @@ def test_mac_normalised():
 
 def test_load_interpolates_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("PC_KEY", "secret")
-    path = tmp_path / "axon.yaml"
+    path = tmp_path / "idler.yaml"
     path.write_text(
         "nodes:\n  pc:\n    endpoint: http://pc/v1\n    api_key: ${PC_KEY}\n"
         "hub:\n  api_key: ${MISSING:-fallback}\n"
@@ -105,7 +105,7 @@ def test_load_interpolates_environment(tmp_path, monkeypatch):
 
 
 def test_load_fails_on_unset_variable(tmp_path):
-    path = tmp_path / "axon.yaml"
+    path = tmp_path / "idler.yaml"
     path.write_text("nodes:\n  pc:\n    endpoint: http://pc/v1\n    api_key: ${NOPE_NOT_SET}\n")
     with pytest.raises(ValueError):
         load(path)

@@ -7,25 +7,25 @@ import sys
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="axon", description="Idle-aware job queue for home GPU machines.")
+    parser = argparse.ArgumentParser(prog="idler", description="Idle-aware job queue for home GPU machines.")
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
 
     hub = commands.add_parser("hub", help="run the hub")
-    hub.add_argument("-c", "--config", default="axon.yaml")
+    hub.add_argument("-c", "--config", default="idler.yaml")
 
     check = commands.add_parser("check", help="validate a config file and probe its nodes")
-    check.add_argument("-c", "--config", default="axon.yaml")
+    check.add_argument("-c", "--config", default="idler.yaml")
     check.add_argument("--offline", action="store_true", help="validate only, do not contact the nodes")
 
     init = commands.add_parser("init", help="write a starter config for one model server")
-    init.add_argument("-c", "--config", default="axon.yaml")
+    init.add_argument("-c", "--config", default="idler.yaml")
     init.add_argument("--endpoint", default="http://localhost:11434/v1", help="OpenAI-compatible base URL")
 
-    commands.add_parser("agent", help="report whether this machine is in use (see: axon agent --help)")
+    commands.add_parser("agent", help="report whether this machine is in use (see: idler agent --help)")
 
     remote = argparse.ArgumentParser(add_help=False)
-    remote.add_argument("--hub", default=os.environ.get("AXON_HUB", "http://localhost:8000"))
-    remote.add_argument("--api-key", default=os.environ.get("AXON_API_KEY"))
+    remote.add_argument("--hub", default=os.environ.get("IDLER_HUB", "http://localhost:8000"))
+    remote.add_argument("--api-key", default=os.environ.get("IDLER_API_KEY"))
     remote.add_argument("--json", action="store_true", help="print the raw response")
 
     submit = commands.add_parser("submit", parents=[remote], help="submit a job")
@@ -68,7 +68,7 @@ def _load(path: str):
     try:
         return load(path)
     except FileNotFoundError:
-        sys.exit(f"{path}: not found (copy axon.example.yaml to start)")
+        sys.exit(f"{path}: not found (copy idler.example.yaml to start)")
     except (OSError, ValueError, ValidationError) as exc:
         sys.exit(f"{path}: {exc}")
 
@@ -111,7 +111,7 @@ def main(argv: list[str] | None = None) -> None:
         cfg = _load(args.config)
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
         logging.getLogger("httpx").setLevel(logging.WARNING)
-        print(f"AXON hub listening on http://{cfg.hub.host}:{cfg.hub.port}")
+        print(f"Idler hub listening on http://{cfg.hub.host}:{cfg.hub.port}")
         uvicorn.run(create_app(cfg), host=cfg.hub.host, port=cfg.hub.port, log_level="warning")
         return
 

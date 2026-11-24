@@ -3,8 +3,8 @@ import json
 import httpx
 import pytest
 
-from axon import runner
-from axon.config import JobSpec, Node
+from idler import runner
+from idler.config import JobSpec, Node
 
 NODE = Node(endpoint="http://pc/v1", api_key="k")
 

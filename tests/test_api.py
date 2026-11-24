@@ -2,10 +2,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from axon.api import create_app
-from axon.config import Config
-from axon.engine import Engine
-from axon.store import Store
+from idler.api import create_app
+from idler.config import Config
+from idler.engine import Engine
+from idler.store import Store
 
 
 def upstream(request):

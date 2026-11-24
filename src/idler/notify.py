@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 
-log = logging.getLogger("axon")
+log = logging.getLogger("idler")
 
 
 class Notifier:
@@ -16,7 +16,7 @@ class Notifier:
     async def alert(self, text: str) -> None:
         log.warning(text)
         if self._webhook:
-            await self._post(self._webhook, {"text": f"AXON: {text}"})
+            await self._post(self._webhook, {"text": f"Idler: {text}"})
 
     async def callback(self, url: str, job: dict[str, Any]) -> None:
         await self._post(url, job)

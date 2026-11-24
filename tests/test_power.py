@@ -1,8 +1,8 @@
 import httpx
 import pytest
 
-from axon.config import Shutdown, Wake
-from axon.power import Power
+from idler.config import Shutdown, Wake
+from idler.power import Power
 
 
 def power(status, seen=None):
