@@ -148,7 +148,7 @@ States are `queued`, `running`, `done`, `failed`, `cancelled`. Server errors, ti
 | `GET` | `/jobs?state=&limit=` | List |
 | `GET` | `/jobs/{id}` | Detail, including the full model response |
 | `DELETE` | `/jobs/{id}` | Cancel |
-| `GET` | `/nodes` | Status: `online`, `in_use`, `waking`, `going_to_sleep`, `offline`, `unreachable` |
+| `GET` | `/nodes` | Status: `online`, `in_use`, `waking`, `going_to_sleep`, `no_endpoint`, `offline`, `unreachable` |
 | `POST` | `/nodes/{name}/wake`, `/nodes/{name}/sleep` | Manual control, useful for testing your setup |
 | `GET` `POST` | `/schedules` | List, create (`{"cron": ..., "template": ...}` or `{"cron": ..., "job": {...}}`) |
 | `DELETE` | `/schedules/{id}` | Remove an API-created schedule |
@@ -188,6 +188,29 @@ On Windows the agent must run in the logged-in user's session (a logon task, not
 - Use your subnet's broadcast address (for example `192.168.1.255`) if the default `255.255.255.255` does not reach the machine.
 - The model server must start at boot without anyone logging in.
 - Test each half on its own with `POST /nodes/<name>/wake` and `/sleep` before relying on it.
+
+## Using a hardware controller
+
+The `url` hooks fit a controller that presses the PC's power button, such as [Sparkplug](https://github.com/ashishkrishnan/sparkplug). On a dual-boot machine it also picks the OS:
+
+```yaml
+nodes:
+  gaming-pc:
+    endpoint: http://192.168.0.10:11434/v1
+    wake:
+      url: http://sparkplug/wake
+      params: {os: ubuntu}
+      timeout: 5m
+    shutdown:
+      via: url
+      url: http://sparkplug/shutdown
+      after_idle: 10m
+```
+
+- A hook that answers `409` (already on) or `429` (busy or cooling down) is not an error. AXON keeps resending until the endpoint answers or the wake times out, so a job that arrives during the controller's cooldown starts once the cooldown ends.
+- Use the controller's shutdown, or a full power-off, not suspend. A controller that selects the OS by typing into the boot menu would type into a resumed session instead.
+- Run the agent on the other OS as well. While it reports, AXON shows the node as `no_endpoint` and sends no wake requests; without it, AXON retries the wake and alerts once that the machine is on but not answering.
+- Wake-on-LAN works too: set `wake.mac` to the controller's virtual MAC for the OS you want.
 
 ## Security
 
