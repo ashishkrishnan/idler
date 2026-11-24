@@ -1,24 +1,24 @@
-# AXON
+# Idler
 
 **A job queue for the GPU machine you already own.**
 
 Your gaming PC has the only good GPU in the house. You'd like it to summarise last night's mail, describe what the camera saw, or transcribe a recording. You don't want it doing that while you're playing, and you don't want it switched on all day waiting.
 
-AXON holds the work until the machine is free:
+Idler holds the work until the machine is free:
 
 1. You submit a job (a prompt, an image, an audio file) from a script, a cron entry or the command line.
-2. If the PC is asleep, AXON wakes it.
-3. If someone is using the PC, AXON waits. If they sit down mid-job, the job is stopped and requeued.
+2. If the PC is asleep, Idler wakes it.
+3. If someone is using the PC, Idler waits. If they sit down mid-job, the job is stopped and requeued.
 4. The job runs against the model server already on that machine.
-5. When the queue is empty, AXON puts the PC back to sleep.
+5. When the queue is empty, Idler puts the PC back to sleep.
 
 ```console
-$ axon submit "Summarise the attached changelog in three bullets" --wait 120
+$ idler submit "Summarise the attached changelog in three bullets" --wait 120
 - Adds offline mode for the mobile app
 - Fixes a crash when importing large CSV files
 - Drops support for Python 3.9
 
-$ axon nodes
+$ idler nodes
 NODE       STATUS  JOBS  AGENT  MODELS
 gaming-pc  online  0/1   idle   llama3.2, llava, qwen2.5-coder
 pi         online  0/1   -      gemma3:1b
@@ -30,7 +30,7 @@ The hub is one Python process with a SQLite file. It talks to anything with an O
 
 **Yes, if** you have work that can wait a minute or an hour: scheduled summaries, bulk tagging or describing of photos and documents, transcription, embeddings for a search index, home automations that ask a model a question.
 
-**No, if** you want interactive chat. AXON does not stream responses and is not a drop-in proxy for a chat UI. A wake-on-request proxy in front of your model server is the simpler tool for that. If you need load balancing across many always-on servers, a gateway such as LiteLLM does that.
+**No, if** you want interactive chat. Idler does not stream responses and is not a drop-in proxy for a chat UI. A wake-on-request proxy in front of your model server is the simpler tool for that. If you need load balancing across many always-on servers, a gateway such as LiteLLM does that.
 
 ## Get started
 
@@ -42,18 +42,18 @@ You need Python 3.11 or later and a model server that is running.
 git clone https://github.com/ashishkrishnan/axon && cd axon
 pip install .
 
-axon init --endpoint http://192.168.1.200:11434/v1   # your model server; writes axon.yaml
-axon hub                                             # leave running
+idler init --endpoint http://192.168.1.200:11434/v1   # your model server; writes idler.yaml
+idler hub                                             # leave running
 
 # in another terminal
-axon submit "Say hello in five words" --wait 60
+idler submit "Say hello in five words" --wait 60
 ```
 
-`axon init` asks the server which models it has and picks one for the default route. `axon check` re-reads the config at any time and tells you which nodes answer and whether each route's model exists.
+`idler init` asks the server which models it has and picks one for the default route. `idler check` re-reads the config at any time and tells you which nodes answer and whether each route's model exists.
 
 ### 2. Let it wake and sleep the machine
 
-Add `wake` and `shutdown` to the node in `axon.yaml`, then restart the hub:
+Add `wake` and `shutdown` to the node in `idler.yaml`, then restart the hub:
 
 ```yaml
 nodes:
@@ -67,16 +67,16 @@ nodes:
       after_idle: 10m
 ```
 
-Test each half before trusting it: `axon sleep local`, wait, then `axon wake local` and watch `axon nodes`. Wake-on-LAN needs BIOS and network-card settings that AXON cannot change for you; [docs/wake-and-sleep.md](docs/wake-and-sleep.md) lists them, and covers hardware controllers that press the power button or pick the OS on a dual-boot machine.
+Test each half before trusting it: `idler sleep local`, wait, then `idler wake local` and watch `idler nodes`. Wake-on-LAN needs BIOS and network-card settings that Idler cannot change for you; [docs/wake-and-sleep.md](docs/wake-and-sleep.md) lists them, and covers hardware controllers that press the power button or pick the OS on a dual-boot machine.
 
-AXON only puts a machine to sleep if AXON woke it. A PC you turned on yourself is left alone.
+Idler only puts a machine to sleep if Idler woke it. A PC you turned on yourself is left alone.
 
 ### 3. Keep it out of your way
 
 Install the agent on the PC so the hub knows when someone is there:
 
 ```bash
-axon agent --hub http://192.168.1.10:8000 --node local \
+idler agent --hub http://192.168.1.10:8000 --node local \
   --busy-process steam.exe --sleep-command "systemctl poweroff"
 ```
 
@@ -84,38 +84,38 @@ It reports keyboard and mouse activity, full-screen apps, named processes and GP
 
 ### 4. Run the hub as a service
 
-- **systemd:** copy `deploy/axon-hub.service` to `/etc/systemd/system/`, put your config at `/etc/axon/axon.yaml`, then `systemctl enable --now axon-hub`.
-- **Docker:** put `axon.yaml` in `./data` and run `docker compose up -d`. It uses host networking so Wake-on-LAN broadcasts reach your LAN, which works on Linux hosts only.
+- **systemd:** copy `deploy/idler-hub.service` to `/etc/systemd/system/`, put your config at `/etc/idler/idler.yaml`, then `systemctl enable --now idler-hub`.
+- **Docker:** put `idler.yaml` in `./data` and run `docker compose up -d`. It uses host networking so Wake-on-LAN broadcasts reach your LAN, which works on Linux hosts only.
 
-Set `hub.api_key` before exposing the hub beyond your own machine, and export `AXON_API_KEY` wherever you run `axon` commands.
+Set `hub.api_key` before exposing the hub beyond your own machine, and export `IDLER_API_KEY` wherever you run `idler` commands.
 
 ## What you can do with it
 
 **Ask about an image** (a file, or a URL the hub fetches when the job runs):
 
 ```bash
-axon submit "Is there a person at the door?" --image http://192.168.1.60/snapshot.jpg -r vision
+idler submit "Is there a person at the door?" --image http://192.168.1.60/snapshot.jpg -r vision
 ```
 
 **Transcribe a recording** on a node that serves a Whisper-style endpoint:
 
 ```bash
-axon submit --transcribe ~/recordings/standup.m4a -m whisper-large-v3 --wait 300
+idler submit --transcribe ~/recordings/standup.m4a -m whisper-large-v3 --wait 300
 ```
 
 **Embed text** for a search index:
 
 ```bash
-axon submit --embed "the quick brown fox" -m nomic-embed-text --json
+idler submit --embed "the quick brown fox" -m nomic-embed-text --json
 ```
 
 **Pipe something in:**
 
 ```bash
-git log --since=yesterday --oneline | axon submit - --system "Write a short standup update from these commits"
+git log --since=yesterday --oneline | idler submit - --system "Write a short standup update from these commits"
 ```
 
-**Run it every night.** Define the job once and schedule it in `axon.yaml`; the PC is woken, used and put back to sleep without you:
+**Run it every night.** Define the job once and schedule it in `idler.yaml`; the PC is woken, used and put back to sleep without you:
 
 ```yaml
 templates:
@@ -161,28 +161,28 @@ print(job["state"], job["result"])
 
 | Command | |
 | --- | --- |
-| `axon init` | Write a starter config for one model server |
-| `axon check` | Validate the config, probe the nodes, check route models |
-| `axon hub` | Run the hub |
-| `axon agent` | Report whether this machine is in use |
-| `axon submit` | Submit a job; `--wait N` returns the result |
-| `axon jobs`, `axon job <id>`, `axon cancel <id>` | List, show, cancel |
-| `axon nodes` | Node status |
-| `axon wake <node>`, `axon sleep <node>` | Manual power control |
+| `idler init` | Write a starter config for one model server |
+| `idler check` | Validate the config, probe the nodes, check route models |
+| `idler hub` | Run the hub |
+| `idler agent` | Report whether this machine is in use |
+| `idler submit` | Submit a job; `--wait N` returns the result |
+| `idler jobs`, `idler job <id>`, `idler cancel <id>` | List, show, cancel |
+| `idler nodes` | Node status |
+| `idler wake <node>`, `idler sleep <node>` | Manual power control |
 
-Client commands read `AXON_HUB` (default `http://localhost:8000`) and `AXON_API_KEY`. Add `--json` for the raw response.
+Client commands read `IDLER_HUB` (default `http://localhost:8000`) and `IDLER_API_KEY`. Add `--json` for the raw response.
 
 ## When something doesn't work
 
 | What you see | Likely cause |
 | --- | --- |
-| Job stays `queued`, node `offline` | No `wake` settings on the node, or the wake isn't reaching it. Try `axon wake <node>`. |
-| Node goes `waking` then `unreachable` | The machine didn't answer in time. Check BIOS and NIC Wake-on-LAN settings, the broadcast address, and that the model server starts at boot without a login. AXON retries after the cooldown. |
-| Node shows `in_use` | The agent reports a person at the machine. `axon nodes` shows why; `axon agent --once` on that machine shows the live signals. |
+| Job stays `queued`, node `offline` | No `wake` settings on the node, or the wake isn't reaching it. Try `idler wake <node>`. |
+| Node goes `waking` then `unreachable` | The machine didn't answer in time. Check BIOS and NIC Wake-on-LAN settings, the broadcast address, and that the model server starts at boot without a login. Idler retries after the cooldown. |
+| Node shows `in_use` | The agent reports a person at the machine. `idler nodes` shows why; `idler agent --once` on that machine shows the live signals. |
 | Node shows `no_endpoint` | The machine is on but the model server isn't answering, for example it is booted into another OS. |
-| Job `failed` with a 404 | The node doesn't have that model. `axon check` lists what each node serves. |
-| The PC never goes back to sleep | AXON didn't wake it (it only sleeps machines it woke), the agent isn't running with `--sleep-command`, or jobs are still queued for it. |
-| `error: the hub rejected the API key` | Set `AXON_API_KEY` to match `hub.api_key`. |
+| Job `failed` with a 404 | The node doesn't have that model. `idler check` lists what each node serves. |
+| The PC never goes back to sleep | Idler didn't wake it (it only sleeps machines it woke), the agent isn't running with `--sleep-command`, or jobs are still queued for it. |
+| `error: the hub rejected the API key` | Set `IDLER_API_KEY` to match `hub.api_key`. |
 
 The hub logs every wake, sleep, start and finish, which is the first place to look.
 
@@ -192,7 +192,7 @@ The hub logs every wake, sleep, start and finish, which is the first place to lo
 - [Jobs and API](docs/jobs-and-api.md): job fields, states, HTTP endpoints
 - [The agent](docs/agent.md): signals and install steps per OS
 - [Wake and sleep](docs/wake-and-sleep.md): Wake-on-LAN setup and hardware controllers
-- [axon.example.yaml](axon.example.yaml): a fuller example config
+- [idler.example.yaml](idler.example.yaml): a fuller example config
 
 ## Security
 
