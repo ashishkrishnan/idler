@@ -55,3 +55,9 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+
+# Axon
+*.db
+*.db-wal
+*.db-shm
+axon.yaml
