@@ -94,6 +94,7 @@ def test_heartbeat_marks_node_in_use():
         pc = next(node for node in client.get("/nodes").json() if node["name"] == "pc")
         assert pc["status"] == "in_use"
         assert pc["agent"]["reasons"] == ["steam.exe"]
+        assert pc["sleeps_when_idle"] is False
         assert client.post("/agent/heartbeat", json={"node": "ghost"}).status_code == 404
 
 

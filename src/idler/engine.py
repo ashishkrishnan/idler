@@ -178,7 +178,9 @@ class Engine:
                 "models": node.cfg.models or node.discovered,
                 "running": len(node.running),
                 "concurrency": node.cfg.concurrency,
-                "woken_by_idler": node.woken_by_us,
+                "sleeps_when_idle": bool(
+                    node.cfg.shutdown and (node.woken_by_us or not node.cfg.shutdown.only_if_woken)
+                ),
                 "agent": {
                     "seen_seconds_ago": round(now - node.agent_seen, 1),
                     "busy": node.agent_busy,
