@@ -36,6 +36,36 @@ async def test_hooks_send_headers_and_params():
     assert seen == [("http://plug/wake", "Bearer t"), ("http://plug/shutdown?force=true", "Bearer t")]
 
 
+@pytest.mark.parametrize(
+    "status,body,expected",
+    [
+        (200, {"target": {"power": "on"}}, "on"),
+        (200, {"target": {"power": "off"}}, "off"),
+        (200, {"target": {}}, None),
+        (200, {"target": {"power": "maybe"}}, None),
+        (500, {}, None),
+    ],
+)
+async def test_target_power(status, body, expected):
+    hooks = Power(httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(status, json=body))))
+    assert await hooks.target_power(Wake(url="http://plug/wake", status_url="http://plug/status")) == expected
+
+
+async def test_target_power_unknown_when_unreachable():
+    def handler(request):
+        raise httpx.ConnectError("down")
+
+    hooks = Power(httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    assert await hooks.target_power(Wake(url="http://plug/wake", status_url="http://plug/status")) is None
+
+
+async def test_restart_uses_wake_params():
+    seen = []
+    wake = Wake(url="http://plug/wake", status_url="http://plug/status", restart_url="http://plug/restart", params={"os": "ubuntu"})
+    assert await power(200, seen).restart(wake) == "sent"
+    assert seen == ["http://plug/restart?os=ubuntu"]
+
+
 async def test_wake_hook_error_raises():
     with pytest.raises(httpx.HTTPStatusError):
         await power(503).wake(Wake(url="http://plug/wake"))
