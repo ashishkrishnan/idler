@@ -37,7 +37,7 @@ class World:
     def __init__(self, nodes, routes=None, hub=None, schedules=None, templates=None):
         self.cfg = Config.model_validate(
             {
-                "hub": {"probe_interval": 0, "retry_backoff": 10, **(hub or {})},
+                "hub": {"probe_interval": 0, "retry_backoff": 10, "startup_grace": 0, **(hub or {})},
                 "nodes": nodes,
                 "routes": routes or {},
                 "templates": templates or {},
@@ -450,6 +450,17 @@ async def test_interrupted_jobs_requeued_on_start():
     world.store.start(job.id, "pc", "m", world.now)
     world.engine.start()
     assert (world.job(job).state, world.job(job).attempts) == ("queued", 0)
+
+
+async def test_nothing_woken_or_started_during_startup_grace():
+    world = World({"pc": PC}, hub={"startup_grace": 15})
+    job = world.submit(node="pc", model="m")
+    await world.tick(5)
+    assert world.power.wakes == []
+    world.beat("pc", True)
+    await world.tick(11)
+    assert world.power.wakes == []
+    assert world.job(job).state == "queued"
 
 
 def test_next_cron_is_in_the_future():

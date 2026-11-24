@@ -159,6 +159,7 @@ class Hub(Strict):
     tick: Duration = 1
     probe_interval: Duration = 5
     agent_ttl: Duration = 45
+    startup_grace: Duration = 15
     max_attempts: int = Field(3, ge=1)
     retry_backoff: Duration = 15
 

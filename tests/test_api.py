@@ -17,7 +17,7 @@ def upstream(request):
 def make(api_key=None, run_engine=True):
     cfg = Config.model_validate(
         {
-            "hub": {"api_key": api_key, "tick": 0.05, "probe_interval": 0},
+            "hub": {"api_key": api_key, "tick": 0.05, "probe_interval": 0, "startup_grace": 0},
             "nodes": {
                 "pc": {
                     "endpoint": "http://pc/v1",

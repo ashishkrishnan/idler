@@ -91,9 +91,11 @@ class Engine:
         self.nodes = {name: NodeRuntime(name, node) for name, node in cfg.nodes.items()}
         self._nudge = asyncio.Event()
         self._background: set[asyncio.Task] = set()
+        self._started = clock()
 
     def start(self) -> None:
         now = self.clock()
+        self._started = now
         recovered = self.store.recover(now)
         if recovered:
             log.info("requeued %d jobs interrupted by the last shutdown", recovered)
@@ -195,6 +197,8 @@ class Engine:
         now = self.clock()
         await self._probe(now)
         self._fire_schedules(now)
+        if now - self._started < self.cfg.hub.startup_grace:
+            return
         self._preempt(now)
         demand, wanted = self._dispatch(now)
         await self._wake(wanted, now)
