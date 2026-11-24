@@ -1,0 +1,125 @@
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from axon.api import create_app
+from axon.config import Config
+from axon.engine import Engine
+from axon.store import Store
+
+
+def upstream(request):
+    if request.url.path.endswith("/models"):
+        return httpx.Response(200, json={"data": [{"id": "m"}]})
+    return httpx.Response(200, json={"choices": [{"message": {"content": "pong"}}]})
+
+
+def make(api_key=None, run_engine=True):
+    cfg = Config.model_validate(
+        {
+            "hub": {"api_key": api_key, "tick": 0.05, "probe_interval": 0},
+            "nodes": {
+                "pc": {
+                    "endpoint": "http://pc/v1",
+                    "models": ["m"],
+                    "shutdown": {"via": "agent"},
+                },
+                "pi": {"endpoint": "http://pi/v1"},
+            },
+            "templates": {"hello": {"node": "pc", "model": "m", "prompt": "hello"}},
+        }
+    )
+    store = Store()
+    engine = Engine(cfg, store, httpx.AsyncClient(transport=httpx.MockTransport(upstream)))
+    return TestClient(create_app(cfg, store, engine, run_engine=run_engine))
+
+
+def test_submit_and_wait_returns_result():
+    with make() as client:
+        response = client.post("/jobs?wait=5", json={"model": "m", "prompt": "ping"})
+        assert response.status_code == 202
+        body = response.json()
+        assert (body["state"], body["result"], body["node"]) == ("done", "pong", "pc")
+        detail = client.get(f"/jobs/{body['id']}").json()
+        assert detail["response"]["choices"]
+        assert detail["spec"]["prompt"] == "ping"
+
+
+def test_submit_without_wait_returns_queued():
+    with make(run_engine=False) as client:
+        body = client.post("/jobs", json={"template": "hello"}).json()
+        assert body["state"] == "queued"
+        assert client.get("/jobs", params={"state": "queued"}).json()[0]["id"] == body["id"]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"prompt": "no target"},
+        {"node": "ghost", "model": "m", "prompt": "x"},
+        {"node": "pc", "model": "m"},
+        {"template": "ghost"},
+    ],
+)
+def test_bad_jobs_rejected(payload):
+    with make(run_engine=False) as client:
+        assert client.post("/jobs", json=payload).status_code == 400
+
+
+def test_unknown_field_rejected():
+    with make(run_engine=False) as client:
+        assert client.post("/jobs", json={"model": "m", "prompt": "x", "promt": "y"}).status_code == 422
+
+
+def test_cancel():
+    with make(run_engine=False) as client:
+        job = client.post("/jobs", json={"template": "hello"}).json()
+        assert client.delete(f"/jobs/{job['id']}").json()["state"] == "cancelled"
+        assert client.delete(f"/jobs/{job['id']}").status_code == 409
+        assert client.delete("/jobs/nope").status_code == 404
+
+
+def test_api_key_enforced_except_health():
+    with make(api_key="secret", run_engine=False) as client:
+        assert client.get("/healthz").status_code == 200
+        assert client.get("/nodes").status_code == 401
+        assert client.get("/nodes", headers={"Authorization": "Bearer wrong"}).status_code == 401
+        assert client.get("/nodes", headers={"Authorization": "Bearer secret"}).status_code == 200
+
+
+def test_heartbeat_marks_node_in_use():
+    with make(run_engine=False) as client:
+        reply = client.post("/agent/heartbeat", json={"node": "pc", "busy": True, "reasons": ["steam.exe"], "os": "windows"})
+        assert reply.json() == {"running": 0, "action": None}
+        pc = next(node for node in client.get("/nodes").json() if node["name"] == "pc")
+        assert pc["status"] == "in_use"
+        assert pc["agent"]["reasons"] == ["steam.exe"]
+        assert client.post("/agent/heartbeat", json={"node": "ghost"}).status_code == 404
+
+
+def test_manual_sleep_reaches_agent_and_wake_needs_settings():
+    with make(run_engine=False) as client:
+        assert client.post("/nodes/pc/sleep").status_code == 200
+        assert client.post("/agent/heartbeat", json={"node": "pc"}).json()["action"] == "sleep"
+        assert client.post("/nodes/pc/wake").status_code == 400
+        assert client.post("/nodes/pi/sleep").status_code == 400
+
+
+def test_schedule_lifecycle():
+    with make(run_engine=False) as client:
+        assert client.post("/schedules", json={"cron": "bad", "template": "hello"}).status_code == 400
+        created = client.post("/schedules", json={"cron": "0 2 * * *", "template": "hello"})
+        assert created.status_code == 201
+        schedule = created.json()
+        assert schedule["job"]["prompt"] == "hello"
+        assert [s["id"] for s in client.get("/schedules").json()] == [schedule["id"]]
+        assert client.delete(f"/schedules/{schedule['id']}").status_code == 200
+        assert client.delete(f"/schedules/{schedule['id']}").status_code == 404
+
+
+def test_overview_counts_jobs():
+    with make(run_engine=False) as client:
+        client.post("/jobs", json={"template": "hello"})
+        overview = client.get("/").json()
+        assert overview["jobs"] == {"queued": 1}
+        assert {node["name"] for node in overview["nodes"]} == {"pc", "pi"}
