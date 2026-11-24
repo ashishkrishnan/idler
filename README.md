@@ -63,12 +63,13 @@ nodes:
       broadcast: 192.168.1.255
       url: http://192.168.1.50/wake           # and/or an HTTP POST hook
       params: {os: ubuntu}                    # query parameters for the hook
+      headers: {Authorization: Bearer ...}    # optional, for a hook that needs a token
       timeout: 4m                             # give up after this long
       resend: 15s
       cooldown: 10m                           # wait before trying again after a failed wake
     shutdown:
       via: agent                              # agent | url | command
-      url: http://192.168.1.50/off            # for via: url
+      url: http://192.168.1.50/off            # for via: url; params and headers work here too
       command: [ssh, pc, systemctl, suspend]  # for via: command, run on the hub
       after_idle: 10m
       only_if_woken: true                     # never sleep a machine a person turned on
