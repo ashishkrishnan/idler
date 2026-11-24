@@ -56,8 +56,15 @@ def test_template_fields_overridden_by_job():
 
 
 def test_job_without_content_rejected():
+    cfg = Config.model_validate(BASE)
     with pytest.raises(ValueError):
-        Config.model_validate(BASE).expand(JobSpec(route="code"))
+        cfg.expand(JobSpec(route="code"))
+    with pytest.raises(ValueError):
+        cfg.expand(JobSpec(route="code", kind="embeddings", prompt="x"))
+    with pytest.raises(ValueError):
+        cfg.expand(JobSpec(route="code", kind="transcription", prompt="x"))
+    assert cfg.expand(JobSpec(route="code", kind="embeddings", input="x")).input == "x"
+    assert cfg.expand(JobSpec(route="code", kind="transcription", audio_url="http://f/a.wav")).kind == "transcription"
 
 
 @pytest.mark.parametrize(
