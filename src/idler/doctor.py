@@ -1,12 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import httpx
 
 from .config import Config
-
 
 STARTER = """\
 nodes:

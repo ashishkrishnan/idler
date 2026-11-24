@@ -5,8 +5,9 @@ import base64
 import json
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import httpx
 
@@ -110,7 +111,8 @@ def _show(job: dict[str, Any], out: Printer) -> int:
 
 
 def submit(http: httpx.Client, args: argparse.Namespace, out: Printer = print) -> int:
-    job = _call(http, "POST", "/jobs", params={"wait": args.wait}, json=build_job(args), timeout=args.wait + 30)
+    wait = max(0.0, min(args.wait, 300.0))
+    job = _call(http, "POST", "/jobs", params={"wait": wait}, json=build_job(args), timeout=wait + 30)
     if args.json:
         out(json.dumps(job, indent=2))
         return 0 if job["state"] != "failed" else 1

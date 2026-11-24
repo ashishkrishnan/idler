@@ -3,8 +3,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Callable
+from typing import Any
 
 import httpx
 from croniter import croniter
@@ -124,7 +125,7 @@ class Engine:
                 log.exception("tick failed")
             try:
                 await asyncio.wait_for(self._nudge.wait(), self.cfg.hub.tick)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
 
     async def stop(self) -> None:
