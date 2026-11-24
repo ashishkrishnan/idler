@@ -7,22 +7,29 @@ import httpx
 from . import wol
 from .config import Shutdown, Wake
 
+_HOOK_REPLIES = {409: "already_on", 429: "busy"}
+
 
 class Power:
     def __init__(self, client: httpx.AsyncClient):
         self._client = client
 
-    async def wake(self, wake: Wake) -> None:
+    async def wake(self, wake: Wake) -> str:
         if wake.mac:
             await asyncio.to_thread(wol.send, wake.mac, wake.broadcast, wake.port)
-        if wake.url:
-            response = await self._client.post(wake.url, params=wake.params, timeout=5)
-            response.raise_for_status()
+        if not wake.url:
+            return "sent"
+        response = await self._client.post(wake.url, params=wake.params, timeout=5)
+        if response.status_code in _HOOK_REPLIES:
+            return _HOOK_REPLIES[response.status_code]
+        response.raise_for_status()
+        return "sent"
 
     async def sleep(self, shutdown: Shutdown) -> None:
         if shutdown.via == "url":
             response = await self._client.post(shutdown.url, timeout=5)
-            response.raise_for_status()
+            if response.status_code not in _HOOK_REPLIES:
+                response.raise_for_status()
         elif shutdown.via == "command":
             process = await asyncio.create_subprocess_exec(
                 *shutdown.command,
