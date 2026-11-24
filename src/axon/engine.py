@@ -19,6 +19,8 @@ log = logging.getLogger("axon")
 
 SLEEP_RESEND = 120
 PROBE_TIMEOUT = 3
+POWER_CHECK_INTERVAL = 15
+ELSEWHERE_RECHECK = 60
 OWN_LOAD_GRACE = 30
 
 
@@ -40,6 +42,10 @@ class NodeRuntime:
         self.wake_blocked_until = 0.0
         self.wake_reply: str | None = None
         self.wake_alerted = False
+        self.restarting = False
+        self.elsewhere = False
+        self.power_state: str | None = None
+        self.power_checked_at = 0.0
         self.woken_by_us = False
         self.last_active = 0.0
         self.sleep_sent_at = 0.0
@@ -69,7 +75,7 @@ class NodeRuntime:
             return "going_to_sleep" if self.going_down(now) else "online"
         if self.waking_since is not None:
             return "waking"
-        if self.agent_alive(now, ttl):
+        if self.agent_alive(now, ttl) or self.elsewhere:
             return "no_endpoint"
         if now < self.wake_blocked_until:
             return "unreachable"
@@ -232,6 +238,8 @@ class Engine:
             node.discovered = models
             node.waking_since = None
             node.wake_alerted = False
+            node.restarting = False
+            node.elsewhere = False
             if not node.online:
                 log.info("node %s is online", node.name)
                 node.online = True
@@ -307,7 +315,7 @@ class Engine:
                     continue
                 if node.online or node.waking_since is not None:
                     break
-                if node.agent_alive(now, ttl):
+                if node.agent_alive(now, ttl) and not (node.cfg.wake and node.cfg.wake.restart_url):
                     continue
                 if node.cfg.wake and now >= node.wake_blocked_until:
                     wanted.add(node.name)
@@ -379,28 +387,59 @@ class Engine:
         except Exception as exc:
             log.warning("%s failed: %r", what, exc)
 
+    async def _begin_wake(self, node: NodeRuntime, now: float) -> None:
+        wake = node.cfg.wake
+        agent_idle = node.agent_alive(now, self.cfg.hub.agent_ttl)
+        if wake.status_url and now - node.power_checked_at >= POWER_CHECK_INTERVAL:
+            node.power_state = await self.power.target_power(wake)
+            node.power_checked_at = now
+        if not agent_idle and not (wake.status_url and node.power_state == "on"):
+            node.elsewhere = False
+            await self._send_wake(node, now)
+            return
+        if wake.restart_url and agent_idle:
+            log.info("restarting node %s into its model server OS", node.name)
+            node.waking_since = now
+            node.wake_sent_at = now
+            node.restarting = True
+            node.woken_by_us = True
+            self._spawn(self._guard(f"restart of {node.name}", self.power.restart(wake)))
+            return
+        node.elsewhere = True
+        node.wake_blocked_until = now + ELSEWHERE_RECHECK
+        if not node.wake_alerted:
+            node.wake_alerted = True
+            await self.notifier.alert(
+                f"node {node.name} is powered on but its endpoint is not answering; "
+                "it may be running another OS, so jobs for it will wait"
+            )
+
     async def _wake(self, wanted: set[str], now: float) -> None:
         for name in wanted:
-            await self._send_wake(self.nodes[name], now)
+            await self._begin_wake(self.nodes[name], now)
         for node in self.nodes.values():
             if node.waking_since is None or node.online or not node.cfg.wake:
                 continue
-            if now - node.waking_since > node.cfg.wake.timeout:
+            wake = node.cfg.wake
+            timeout = wake.restart_timeout if node.restarting else wake.timeout
+            if now - node.waking_since > timeout:
+                restarted = node.restarting
                 node.waking_since = None
+                node.restarting = False
                 node.woken_by_us = False
-                node.wake_blocked_until = now + node.cfg.wake.cooldown
+                node.wake_blocked_until = now + wake.cooldown
                 if not node.wake_alerted:
                     node.wake_alerted = True
-                    problem = (
-                        "is powered on but its endpoint did not answer"
-                        if node.wake_reply == "already_on"
-                        else "did not wake"
-                    )
+                    if restarted:
+                        problem = "did not come back from a restart"
+                    elif node.wake_reply == "already_on":
+                        problem = "is powered on but its endpoint did not answer"
+                    else:
+                        problem = "did not wake"
                     await self.notifier.alert(
-                        f"node {node.name} {problem} within {node.cfg.wake.timeout:.0f}s; "
-                        f"retrying every {node.cfg.wake.cooldown:.0f}s"
+                        f"node {node.name} {problem} within {timeout:.0f}s; retrying every {wake.cooldown:.0f}s"
                     )
-            elif now - node.wake_sent_at >= node.cfg.wake.resend:
+            elif not node.restarting and now - node.wake_sent_at >= wake.resend:
                 await self._send_wake(node, now)
 
     async def _send_sleep(self, node: NodeRuntime, now: float) -> None:
