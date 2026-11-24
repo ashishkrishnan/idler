@@ -1,8 +1,0 @@
-{
-  "topics": {
-    "COMPUTE_HEAVY": "jobs-heavy",
-    "COMPUTE_EDGE": "jobs-edge",
-    "RESULTS": "jobs-results",
-    "HEARTBEAT": "system-heartbeats"
-  }
-}
