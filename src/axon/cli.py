@@ -2,7 +2,71 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="axon", description="Idle-aware job queue for home GPU machines.")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="command")
+
+    hub = commands.add_parser("hub", help="run the hub")
+    hub.add_argument("-c", "--config", default="axon.yaml")
+
+    check = commands.add_parser("check", help="validate a config file and probe its nodes")
+    check.add_argument("-c", "--config", default="axon.yaml")
+    check.add_argument("--offline", action="store_true", help="validate only, do not contact the nodes")
+
+    commands.add_parser("agent", help="report whether this machine is in use (see: axon agent --help)")
+
+    remote = argparse.ArgumentParser(add_help=False)
+    remote.add_argument("--hub", default=os.environ.get("AXON_HUB", "http://localhost:8000"))
+    remote.add_argument("--api-key", default=os.environ.get("AXON_API_KEY"))
+    remote.add_argument("--json", action="store_true", help="print the raw response")
+
+    submit = commands.add_parser("submit", parents=[remote], help="submit a job")
+    submit.add_argument("prompt", nargs="?", help="prompt text, or - to read it from standard input")
+    submit.add_argument("-r", "--route")
+    submit.add_argument("-n", "--node")
+    submit.add_argument("-m", "--model")
+    submit.add_argument("-t", "--template")
+    submit.add_argument("--system")
+    submit.add_argument("--image", help="image file or URL to send with the prompt")
+    submit.add_argument("--embed", action="store_true", help="embed the text instead of answering it")
+    submit.add_argument("--transcribe", metavar="AUDIO", help="audio file or URL to transcribe")
+    submit.add_argument("--priority", type=int)
+    submit.add_argument("--ttl", help="give up if not started within this time, e.g. 2h")
+    submit.add_argument("-w", "--wait", type=float, default=0, help="seconds to wait for the result (max 300)")
+
+    jobs = commands.add_parser("jobs", parents=[remote], help="list jobs")
+    jobs.add_argument("--state", choices=["queued", "running", "done", "failed", "cancelled"])
+    jobs.add_argument("--limit", type=int, default=20)
+
+    job = commands.add_parser("job", parents=[remote], help="show one job's result")
+    job.add_argument("id")
+
+    cancel = commands.add_parser("cancel", parents=[remote], help="cancel a job")
+    cancel.add_argument("id")
+
+    commands.add_parser("nodes", parents=[remote], help="show node status")
+
+    for name in ("wake", "sleep"):
+        command = commands.add_parser(name, parents=[remote], help=f"{name} a node now")
+        command.add_argument("node")
+    return parser
+
+
+def _load(path: str):
+    from pydantic import ValidationError
+
+    from .config import load
+
+    try:
+        return load(path)
+    except FileNotFoundError:
+        sys.exit(f"{path}: not found (copy axon.example.yaml to start)")
+    except (OSError, ValueError, ValidationError) as exc:
+        sys.exit(f"{path}: {exc}")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -12,35 +76,40 @@ def main(argv: list[str] | None = None) -> None:
 
         agent_main(argv[1:])
         return
-
-    parser = argparse.ArgumentParser(prog="axon", description="Idle-aware job queue for home GPU machines.")
-    commands = parser.add_subparsers(dest="command", required=True)
-    for name, text in (("hub", "run the hub"), ("check", "validate a config file")):
-        command = commands.add_parser(name, help=text)
-        command.add_argument("-c", "--config", default="axon.yaml")
-    commands.add_parser("agent", help="run the presence agent (see: axon agent --help)")
-    args = parser.parse_args(argv)
-
-    from pydantic import ValidationError
-
-    from .config import load
-
-    try:
-        cfg = load(args.config)
-    except (OSError, ValueError, ValidationError) as exc:
-        sys.exit(f"{args.config}: {exc}")
+    args = _parser().parse_args(argv)
 
     if args.command == "check":
-        print(f"{args.config}: ok ({len(cfg.nodes)} nodes, {len(cfg.routes)} routes, {len(cfg.schedules)} schedules)")
+        cfg = _load(args.config)
+        print(f"{args.config}: valid ({len(cfg.nodes)} nodes, {len(cfg.routes)} routes, {len(cfg.schedules)} schedules)")
+        if args.offline:
+            return
+        import httpx
+
+        from .doctor import probe
+
+        with httpx.Client() as http:
+            problems = probe(cfg, http)
+        sys.exit(1 if problems else 0)
+
+    if args.command == "hub":
+        import uvicorn
+
+        from .api import create_app
+
+        cfg = _load(args.config)
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+        logging.getLogger("httpx").setLevel(logging.WARNING)
+        print(f"AXON hub listening on http://{cfg.hub.host}:{cfg.hub.port}")
+        uvicorn.run(create_app(cfg), host=cfg.hub.host, port=cfg.hub.port, log_level="warning")
         return
 
-    import uvicorn
+    from .client import COMMANDS, ClientError, connect
 
-    from .api import create_app
-
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-    uvicorn.run(create_app(cfg), host=cfg.hub.host, port=cfg.hub.port, log_level="warning")
+    try:
+        with connect(args.hub, args.api_key) as http:
+            sys.exit(COMMANDS[args.command](http, args))
+    except ClientError as exc:
+        sys.exit(f"error: {exc}")
 
 
 if __name__ == "__main__":
