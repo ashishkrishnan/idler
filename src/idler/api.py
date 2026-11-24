@@ -87,7 +87,7 @@ def create_app(
         try:
             job = engine.submit(spec, body.template, source="api")
         except ValueError as exc:
-            raise HTTPException(400, str(exc))
+            raise HTTPException(400, str(exc)) from exc
         deadline = asyncio.get_running_loop().time() + wait
         while job.state not in TERMINAL and asyncio.get_running_loop().time() < deadline:
             await asyncio.sleep(0.2)
@@ -124,7 +124,7 @@ def create_app(
         try:
             await engine.wake(name)
         except ValueError as exc:
-            raise HTTPException(400, str(exc))
+            raise HTTPException(400, str(exc)) from exc
         return {"status": "wake sent"}
 
     @app.post("/nodes/{name}/sleep", dependencies=secured)
@@ -133,7 +133,7 @@ def create_app(
         try:
             await engine.sleep(name)
         except ValueError as exc:
-            raise HTTPException(400, str(exc))
+            raise HTTPException(400, str(exc)) from exc
         return {"status": "sleep sent"}
 
     @app.get("/schedules", dependencies=secured)
@@ -147,7 +147,7 @@ def create_app(
         try:
             spec = cfg.expand(body.job, body.template)
         except ValueError as exc:
-            raise HTTPException(400, str(exc))
+            raise HTTPException(400, str(exc)) from exc
         return store.add_schedule(body.cron, spec, next_cron(body.cron, engine.clock())).public()
 
     @app.delete("/schedules/{schedule_id}", dependencies=secured)
