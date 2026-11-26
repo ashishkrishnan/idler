@@ -39,7 +39,7 @@ You need Python 3.11 or later and a model server that is running.
 ### 1. Run your first job (about five minutes)
 
 ```bash
-git clone https://github.com/ashishkrishnan/axon && cd axon
+git clone https://github.com/ashishkrishnan/idler && cd idler
 pip install .
 
 idler init --endpoint http://192.168.1.200:11434/v1   # your model server; writes idler.yaml
