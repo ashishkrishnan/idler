@@ -1,6 +1,27 @@
-# Idler
+<div align="center">
 
-**A job queue for the GPU machine you already own.**
+  <img src="idler.svg" alt="Idler logo" width="200" />
+
+  <h1>Idler</h1>
+
+  <p>
+    <strong>A job queue for the GPU machine you already own.</strong>
+  </p>
+
+  <p>
+    <a href="#is-this-for-you">Is this for you?</a> •
+    <a href="#get-started">Get started</a> •
+    <a href="#what-you-can-do-with-it">Examples</a> •
+    <a href="#commands">Commands</a> •
+    <a href="#when-something-doesnt-work">Troubleshooting</a> •
+    <a href="#reference">Reference</a>
+  </p>
+
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+
+</div>
+
+<br />
 
 Your gaming PC has the only good GPU in the house. You'd like it to summarise last night's mail, describe what the camera saw, or transcribe a recording. You don't want it doing that while you're playing, and you don't want it switched on all day waiting.
 
