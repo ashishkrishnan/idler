@@ -163,7 +163,8 @@ function lane(node, waiting, running, done) {
     [flow, wire] = ['hold', node.status === 'in_use' ? 'waiting for them to finish' : 'waiting'];
   }
   const ticket = (job) => h('button', { class: 'ticket', title: job.waiting_on, onclick: () => openJob(job.id) },
-    h('span', { class: 'dot' }), h('span', { class: 'ticket-title' }, job.title));
+    h('span', { class: 'dot' }),
+    h('span', { class: 'ticket-title' }, job.client && h('span', { class: 'badge from' }, job.client), job.title));
   const working = running.map((job) => h('button', { class: 'screen-job', onclick: () => openJob(job.id) }, job.title));
   return h('section', { class: 'flow', 'data-tone': tone, 'data-flow': flow, 'aria-label': node.name },
     h('div', { class: 'flow-queue' },
@@ -215,7 +216,7 @@ function setMode(mode) {
 function jobRow(job, where, when) {
   return h('button', { class: 'job', onclick: () => openJob(job.id) },
     h('span', {}, h('span', { class: 'badge', 'data-tone': STATE_TONES[job.state] }, STATE_WORDS[job.state])),
-    h('span', { class: 'job-title' }, job.title),
+    h('span', { class: 'job-title' }, job.client && h('span', { class: 'badge from' }, job.client), job.title),
     h('span', { class: 'job-where' }, where),
     h('span', { class: 'job-when' }, when),
     h('span', { class: 'mono muted' }, job.id.slice(0, 6)));
@@ -400,6 +401,7 @@ async function openJob(id) {
         fact('Attempts', job.attempts),
         fact('Submitted', new Date(job.created_at * 1000).toLocaleString()),
         fact('Took', job.started_at && job.finished_at ? span(job.finished_at - job.started_at) : null),
+        fact('Client', job.client),
         fact('From', job.source)),
       block('Prompt', spec.prompt || (spec.messages ? JSON.stringify(spec.messages, null, 2) : null)),
       block('Input', typeof spec.input === 'string' ? spec.input : spec.input && JSON.stringify(spec.input, null, 2)),

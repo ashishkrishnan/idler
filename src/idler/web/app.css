@@ -235,6 +235,7 @@ pre {
 }
 
 .switch { margin-left: .5rem; }
+.from { margin-right: .5rem; }
 
 .flow {
   --tone: var(--muted);
