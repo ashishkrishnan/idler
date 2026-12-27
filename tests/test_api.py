@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from idler.api import create_app
-from idler.config import Config
+from idler.config import Config, JobSpec
 from idler.engine import Engine
 from idler.store import Store
 
@@ -124,3 +124,35 @@ def test_overview_counts_jobs():
         overview = client.get("/").json()
         assert overview["jobs"] == {"queued": 1}
         assert {node["name"] for node in overview["nodes"]} == {"pc", "pi"}
+
+
+def test_summary_counts_and_explains_waiting_jobs():
+    with make(run_engine=False) as client:
+        client.post("/jobs", json={"node": "pc", "model": "m", "prompt": "first   line\nsecond"})
+        gone = client.post("/jobs", json={"node": "pc", "model": "m", "prompt": "drop"}).json()["id"]
+        client.delete(f"/jobs/{gone}")
+        body = client.get("/summary").json()
+        assert body["counts"] == {"queued": 1, "running": 0, "done": 0, "failed": 0, "cancelled": 1}
+        assert body["queued"][0]["title"] == "first line second"
+        assert body["queued"][0]["waiting_on"] == "pc is asleep"
+        assert [job["id"] for job in body["finished"]] == [gone]
+        assert body["nodes"][0]["can_sleep"] is True
+        assert body["nodes"][0]["can_wake"] is False
+
+
+def test_summary_leaves_out_jobs_finished_before_the_window():
+    with make(run_engine=False) as client:
+        store = client.app.state.store
+        old = store.add(client.app.state.engine.cfg.expand(JobSpec(), "hello"), 1000.0)
+        store.finish(old.id, "cancelled", 1000.0)
+        assert client.get("/summary?window=24h").json()["counts"]["cancelled"] == 0
+        assert client.get("/summary?window=week").status_code == 422
+
+
+def test_summary_needs_the_api_key_but_the_page_does_not():
+    with make(api_key="secret", run_engine=False) as client:
+        assert client.get("/summary").status_code == 401
+        page = client.get("/dashboard/")
+        assert page.status_code == 200
+        assert "app.js" in page.text
+        assert client.get("/dashboard/app.js").status_code == 200
