@@ -234,6 +234,95 @@ pre {
   overflow: auto;
 }
 
+.switch { margin-left: .5rem; }
+
+.flow {
+  --tone: var(--muted);
+  display: grid;
+  grid-template-columns: minmax(200px, 340px) minmax(90px, 1fr) minmax(220px, 300px);
+  gap: 1.25rem;
+  align-items: center;
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.flow[data-tone=good] { --tone: var(--good); }
+.flow[data-tone=warn] { --tone: var(--warn); }
+.flow[data-tone=bad] { --tone: var(--bad); }
+.flow[data-tone=busy] { --tone: var(--accent); }
+.flow-queue { display: grid; gap: .6rem; align-content: center; }
+.ticket {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  width: 100%;
+  padding: .7rem .9rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  text-align: left;
+  animation: rise .25s ease-out;
+}
+.ticket.ghost { border-style: dashed; color: var(--muted); background: none; animation: none; }
+.ticket-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #fbbf24; }
+.more { padding-left: .9rem; font-size: .85rem; }
+
+.wire { display: grid; gap: .5rem; justify-items: center; }
+.wire-label { min-height: 1.3em; color: var(--muted); font-size: .85rem; }
+.wire-line {
+  width: 100%;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--line) 0 8px, transparent 8px 16px);
+}
+.flow[data-flow=wake] .wire-line,
+.flow[data-flow=run] .wire-line {
+  height: 3px;
+  background: repeating-linear-gradient(90deg, var(--tone) 0 8px, transparent 8px 16px);
+  background-size: 16px 100%;
+  animation: flow .6s linear infinite;
+}
+.flow[data-flow=wake] .wire-label, .flow[data-flow=run] .wire-label { color: var(--tone); font-weight: 600; }
+.flow[data-flow=hold] .wire-line { background: repeating-linear-gradient(90deg, var(--muted) 0 8px, transparent 8px 16px); }
+
+.machine { display: grid; justify-items: center; gap: .3rem; text-align: center; }
+.machine .lane-label { margin-bottom: .35rem; }
+.monitor { width: 100%; padding: 10px; border: 5px solid var(--tone); border-radius: 16px; }
+.screen {
+  display: grid;
+  align-content: center;
+  gap: .5rem;
+  min-height: 130px;
+  padding: .75rem;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.screen[data-lit=true] { background: var(--accent-bg); }
+.screen-word { color: var(--tone); font-size: 1.5rem; font-weight: 700; letter-spacing: .12em; }
+.flow[data-flow=wake] .screen-word { animation: breathe 1.2s ease-in-out infinite; }
+.screen-job {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 500;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.working { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--chip) 25%, var(--tone) 50%, var(--chip) 75%); background-size: 200% 100%; animation: sheen 1.4s linear infinite; }
+.stand { width: 40%; height: 26px; border: solid var(--tone); border-width: 0 5px 5px; border-radius: 0 0 6px 6px; margin-top: -.3rem; position: relative; }
+.stand::after { content: ""; position: absolute; left: -35%; right: -35%; bottom: -5px; height: 5px; border-radius: 3px; background: var(--tone); }
+.machine-word { margin-top: .5rem; color: var(--tone); font-weight: 600; }
+.machine .node-actions { margin-top: .4rem; }
+
+@keyframes flow { to { background-position-x: 16px; } }
+@keyframes sheen { to { background-position-x: -200%; } }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+
 .login { max-width: 380px; margin: 12vh auto; padding: 1.5rem; display: grid; gap: .9rem; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); }
 
 .toast {
@@ -260,4 +349,6 @@ pre {
   .job { grid-template-columns: 5.5rem minmax(0, 1fr) auto; }
   .job-where, .job-when { display: none; }
   .who { display: none; }
+  .flow { grid-template-columns: 1fr; }
+  .wire-line { width: 2px; height: 40px; background: var(--line); animation: none !important; }
 }

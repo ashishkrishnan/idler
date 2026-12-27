@@ -3,7 +3,17 @@ const KEY = 'idler.key';
 const REFRESH = 3000;
 
 const app = document.getElementById('app');
-const view = { window: 'today', filter: 'all', data: null, error: null, timer: null };
+const MODE = 'idler.view';
+const asked = new URLSearchParams(location.search).get('view');
+const view = {
+  mode: ['live', 'list'].includes(asked) ? asked : localStorage.getItem(MODE) || 'live',
+  window: 'today',
+  filter: 'all',
+  data: null,
+  error: null,
+  timer: null,
+  drawn: null,
+};
 
 class SignedOut extends Error {}
 
@@ -16,7 +26,7 @@ function h(tag, attrs, ...children) {
     else if (name.startsWith('data-') || name.startsWith('aria-')) el.setAttribute(name, value);
     else el[name] = value;
   }
-  for (const child of children.flat()) {
+  for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
     el.append(child.nodeType ? child : document.createTextNode(String(child)));
   }
@@ -130,6 +140,78 @@ function nodes(data) {
     data.nodes.length ? h('div', { class: 'rail' }, data.nodes.map(tile)) : h('div', { class: 'muted' }, 'No nodes'));
 }
 
+const SCREENS = {
+  online: ['ready', 'Awake', 'good'],
+  in_use: ['in use', 'Someone is using it', 'warn'],
+  waking: ['z z z', 'Waking', 'warn'],
+  going_to_sleep: ['z z z', 'Going to sleep', 'muted'],
+  no_endpoint: ['no model server', 'On, but not answering', 'bad'],
+  unreachable: ['z z z', 'Did not wake', 'bad'],
+  offline: ['z z z', 'Asleep', 'muted'],
+};
+const SHOWN = 4;
+
+function lane(node, waiting, running, done) {
+  let [screen, word, tone] = SCREENS[node.status] || [node.status, node.status, 'muted'];
+  let flow = 'none';
+  let wire = '';
+  if (running.length) {
+    [word, tone, flow, wire] = ['Working', 'busy', 'run', 'running'];
+  } else if (node.status === 'waking') {
+    [flow, wire] = ['wake', 'wake'];
+  } else if (waiting.length) {
+    [flow, wire] = ['hold', node.status === 'in_use' ? 'waiting for them to finish' : 'waiting'];
+  }
+  const ticket = (job) => h('button', { class: 'ticket', title: job.waiting_on, onclick: () => openJob(job.id) },
+    h('span', { class: 'dot' }), h('span', { class: 'ticket-title' }, job.title));
+  const working = running.map((job) => h('button', { class: 'screen-job', onclick: () => openJob(job.id) }, job.title));
+  return h('section', { class: 'flow', 'data-tone': tone, 'data-flow': flow, 'aria-label': node.name },
+    h('div', { class: 'flow-queue' },
+      h('div', { class: 'lane-label' }, 'Queue'),
+      waiting.length ? waiting.slice(0, SHOWN).map(ticket) : h('div', { class: 'ticket ghost' }, 'Nothing waiting'),
+      waiting.length > SHOWN && h('div', { class: 'muted more' }, `+ ${waiting.length - SHOWN} more`)),
+    h('div', { class: 'wire' }, h('div', { class: 'wire-label' }, wire), h('div', { class: 'wire-line' })),
+    h('div', { class: 'machine' },
+      h('div', { class: 'lane-label' }, node.name),
+      h('div', { class: 'monitor' },
+        h('div', { class: 'screen', 'data-lit': String(node.status === 'online' || node.status === 'in_use') },
+          running.length ? [working, h('div', { class: 'working' })] : h('div', { class: 'screen-word' }, screen))),
+      h('div', { class: 'stand' }),
+      h('div', { class: 'machine-word' }, word),
+      h('div', { class: 'muted num' }, `done ${done} ${scope()}`),
+      (node.can_wake || node.can_sleep) && h('div', { class: 'node-actions' },
+        node.can_wake && h('button', { class: 'small', onclick: () => power(node.name, 'wake') }, 'Wake'),
+        node.can_sleep && h('button', { class: 'small', onclick: () => power(node.name, 'sleep') }, 'Sleep'))));
+}
+
+function live(data) {
+  const lanes = data.nodes.map((node) => lane(node,
+    data.queued.filter((job) => job.waiting_node === node.name),
+    data.running.filter((job) => job.node === node.name),
+    data.finished.filter((job) => job.node === node.name && job.state === 'done').length));
+  const lost = data.queued.filter((job) => !job.waiting_node);
+  return [
+    lanes.length ? lanes : h('div', { class: 'empty' }, 'No nodes'),
+    lost.length > 0 && panel('No machine', lost.length, lost.map((job) => jobRow(job, job.waiting_on, '')), ''),
+  ];
+}
+
+function signature(data) {
+  return JSON.stringify([
+    view.mode, view.window, view.error, data.counts,
+    data.nodes.map((n) => [n.name, n.status, n.running, n.agent && n.agent.busy]),
+    data.queued.map((j) => [j.id, j.waiting_node]),
+    data.running.map((j) => j.id),
+  ]);
+}
+
+function setMode(mode) {
+  view.mode = mode;
+  localStorage.setItem(MODE, mode);
+  history.replaceState(null, '', location.pathname);
+  render();
+}
+
 function jobRow(job, where, when) {
   return h('button', { class: 'job', onclick: () => openJob(job.id) },
     h('span', {}, h('span', { class: 'badge', 'data-tone': STATE_TONES[job.state] }, STATE_WORDS[job.state])),
@@ -192,6 +274,12 @@ function header(data) {
   }
   return h('header', { class: 'top' },
     h('a', { class: 'brand', href: './' }, h('img', { src: 'icon.svg', alt: '' }), 'idler'),
+    data && h('div', { class: 'chips switch', role: 'group', 'aria-label': 'View' },
+      ['live', 'list'].map((mode) => h('button', {
+        class: 'chip',
+        'aria-pressed': String(view.mode === mode),
+        onclick: () => setMode(mode),
+      }, mode === 'live' ? 'Live' : 'List'))),
     h('span', { class: 'status' }, badges),
     data && h('span', { class: 'who num' }, `v${data.version}`),
     localStorage.getItem(KEY) && h('button', { class: 'quiet', onclick: signOut }, 'Sign out'));
@@ -201,6 +289,7 @@ function render() {
   if (document.querySelector('dialog[open]')) return;
   const data = view.data;
   if (!data) {
+    view.drawn = null;
     app.replaceChildren(header(null), h('main', {},
       h('section', { class: 'hero', 'data-tone': 'bad' },
         h('div', { class: 'hero-mark' }, '!'),
@@ -209,6 +298,14 @@ function render() {
     return;
   }
   const now = data.now;
+  if (view.mode === 'live') {
+    const drawn = signature(data);
+    if (drawn === view.drawn) return;
+    view.drawn = drawn;
+    app.replaceChildren(header(data), h('main', {}, hero(data), live(data)));
+    return;
+  }
+  view.drawn = null;
   app.replaceChildren(header(data), h('main', {},
     hero(data),
     cards(data),
