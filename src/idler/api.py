@@ -149,8 +149,10 @@ def create_app(
         return job.public()
 
     @app.get("/jobs", dependencies=secured)
-    async def list_jobs(state: str | None = None, limit: int = Query(50, ge=1, le=500)) -> list[dict[str, Any]]:
-        return [job.public() for job in store.list(state, limit)]
+    async def list_jobs(
+        state: str | None = None, client: str | None = None, limit: int = Query(50, ge=1, le=500)
+    ) -> list[dict[str, Any]]:
+        return [job.public() for job in store.list(state, limit, client)]
 
     @app.get("/jobs/{job_id}", dependencies=secured)
     async def get_job(job_id: str) -> dict[str, Any]:

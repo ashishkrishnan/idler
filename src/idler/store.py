@@ -72,6 +72,7 @@ class Job:
             "result": self.result,
             "error": self.error,
             "source": self.source,
+            "client": self.spec.client,
         }
         if full:
             data["spec"] = self.spec.model_dump(exclude_unset=True)
@@ -160,13 +161,19 @@ class Store:
         rows = self._all("SELECT * FROM jobs WHERE id = ?", (job_id,))
         return _job(rows[0]) if rows else None
 
-    def list(self, state: str | None = None, limit: int = 50) -> list[Job]:
+    def list(self, state: str | None = None, limit: int = 50, client: str | None = None) -> list[Job]:
+        where, args = [], []
         if state:
-            rows = self._all(
-                "SELECT * FROM jobs WHERE state = ? ORDER BY created_at DESC LIMIT ?", (state, limit)
-            )
-        else:
-            rows = self._all("SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,))
+            where.append("state = ?")
+            args.append(state)
+        if client:
+            where.append("json_extract(spec, '$.client') = ?")
+            args.append(client)
+        rows = self._all(
+            "SELECT * FROM jobs" + (" WHERE " + " AND ".join(where) if where else "")
+            + " ORDER BY created_at DESC LIMIT ?",
+            (*args, limit),
+        )
         return [_job(row) for row in rows]
 
     def queued(self, now: float) -> list[Job]:
