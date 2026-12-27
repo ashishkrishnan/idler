@@ -14,6 +14,7 @@
     <a href="#is-this-for-you">Is this for you?</a> •
     <a href="#get-started">Get started</a> •
     <a href="#what-you-can-do-with-it">Examples</a> •
+    <a href="#more-than-one-machine">Several machines</a> •
     <a href="#commands">Commands</a> •
     <a href="#dashboard">Dashboard</a> •
     <a href="#when-something-doesnt-work">Troubleshooting</a> •
@@ -181,6 +182,43 @@ job = httpx.post(
 print(job["state"], job["result"])
 ```
 
+## More than one machine
+
+One hub can manage any number of machines, and any number of services can send it jobs. Services name a route; the hub picks the machine.
+
+```yaml
+nodes:
+  gpu-node-1:
+    endpoint: http://gpu-node-1:11434/v1
+    wake: { mac: "aa:bb:cc:dd:ee:01" }
+    shutdown: { via: agent }
+  dgx-spark-2:
+    endpoint: http://dgx-spark-2:8000/v1
+    concurrency: 4
+    wake: { mac: "aa:bb:cc:dd:ee:02" }
+    shutdown: { via: agent }
+
+routes:
+  default:
+    model: llama3.2
+    nodes: [gpu-node-1, dgx-spark-2]
+    wake_more_after: 5m
+```
+
+- A job runs on the first machine in the route that is awake, not in use and has a free slot, so work spills over to `dgx-spark-2` whenever it is already on.
+- If every machine is asleep, only the first is woken.
+- With `wake_more_after`, a backlog wakes the next machine: once a job has waited 5 minutes behind a busy `gpu-node-1`, `dgx-spark-2` is woken too. A third machine would follow at 10 minutes. Without it, a busy machine is never a reason to wake another.
+- `concurrency` is how many jobs a machine runs at once.
+
+Each service can name itself so you can tell its jobs apart on the dashboard and in `idler jobs --client mailer`:
+
+```bash
+curl -X POST http://hub:8000/jobs -H 'Content-Type: application/json' \
+  -d '{"route": "default", "client": "mailer", "prompt": "Summarise last night's mail"}'
+```
+
+From the command line, pass `--client mailer` or set `IDLER_CLIENT`. Jobs from all services share one queue, ordered by `priority` and then age.
+
 ## Commands
 
 | Command | |
@@ -194,7 +232,7 @@ print(job["state"], job["result"])
 | `idler nodes` | Node status |
 | `idler wake <node>`, `idler sleep <node>` | Manual power control |
 
-Client commands read `IDLER_HUB` (default `http://localhost:8000`) and `IDLER_API_KEY`. Add `--json` for the raw response.
+Client commands read `IDLER_HUB` (default `http://localhost:8000`) and `IDLER_API_KEY`; `idler submit` also reads `IDLER_CLIENT`. Add `--json` for the raw response.
 
 ## Dashboard
 
