@@ -126,7 +126,11 @@ def create_app(
             | store.counts_since(since),
             "nodes": nodes,
             "running": [row(job) for job in running],
-            "queued": [{**row(job), "waiting_on": engine.waiting_on(job)} for job in waiting],
+            "queued": [
+                {**row(job), "waiting_node": node, "waiting_on": reason}
+                for job in waiting
+                for node, reason in [engine.waiting_on(job)]
+            ],
             "finished": [row(job) for job in store.finished_since(since)],
             "schedules": [schedule.public() for schedule in store.schedules()],
         }

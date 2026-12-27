@@ -135,6 +135,7 @@ def test_summary_counts_and_explains_waiting_jobs():
         assert body["counts"] == {"queued": 1, "running": 0, "done": 0, "failed": 0, "cancelled": 1}
         assert body["queued"][0]["title"] == "first line second"
         assert body["queued"][0]["waiting_on"] == "pc is asleep"
+        assert body["queued"][0]["waiting_node"] == "pc"
         assert [job["id"] for job in body["finished"]] == [gone]
         assert body["nodes"][0]["can_sleep"] is True
         assert body["nodes"][0]["can_wake"] is False

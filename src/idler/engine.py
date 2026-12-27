@@ -200,19 +200,19 @@ class Engine:
             for node in self.nodes.values()
         ]
 
-    def waiting_on(self, job: Job) -> str:
+    def waiting_on(self, job: Job) -> tuple[str | None, str]:
         now = self.clock()
-        if job.not_before > now:
-            return f"retrying in {round(job.not_before - now)}s"
         try:
             candidates = self.cfg.candidates(job.spec)
         except ValueError as exc:
-            return str(exc)
+            return None, str(exc)
         if not candidates:
-            return "no node can run it"
+            return None, "no node can run it"
         name = candidates[0].node
+        if job.not_before > now:
+            return name, f"retrying in {round(job.not_before - now)}s"
         status = self.nodes[name].status(now, self.cfg.hub.agent_ttl)
-        return WAITING_ON.get(status, "{node} is " + status).format(node=name)
+        return name, WAITING_ON.get(status, "{node} is " + status).format(node=name)
 
     async def wake(self, name: str) -> None:
         node = self.nodes[name]
