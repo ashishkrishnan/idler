@@ -332,11 +332,18 @@ class Engine:
                     break
             if started:
                 continue
+            waited = now - job.created_at
+            busy_ahead = False
             for candidate in eligible:
                 node = self.nodes[candidate.node]
                 if node.in_use(now, ttl):
                     continue
-                if node.online or node.waking_since is not None:
+                if node.waking_since is not None:
+                    break
+                if node.online:
+                    busy_ahead = True
+                    continue
+                if busy_ahead and (candidate.wake_after is None or waited < candidate.wake_after):
                     break
                 if node.agent_alive(now, ttl) and not (node.cfg.wake and node.cfg.wake.restart_url):
                     continue

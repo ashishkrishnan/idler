@@ -113,10 +113,12 @@ class Candidate(Strict):
     node: str
     model: str | None = None
     after: Duration = 0
+    wake_after: Duration | None = None
 
 
 class Route(Strict):
     model: str | None = None
+    wake_more_after: Duration | None = None
     nodes: list[Candidate] = Field(min_length=1)
 
     @field_validator("nodes", mode="before")
@@ -145,6 +147,7 @@ class JobSpec(Strict):
     ttl: Duration | None = None
     max_attempts: int | None = Field(None, ge=1)
     callback_url: str | None = None
+    client: str | None = Field(None, max_length=64)
 
     def missing_content(self) -> str | None:
         if self.kind == "embeddings":
@@ -246,9 +249,15 @@ class Config(Strict):
             route = self.routes.get(route_name)
             if route is None:
                 raise ValueError(f"unknown route {route_name!r}")
+            step = route.wake_more_after
             return [
-                Candidate(node=c.node, model=spec.model or c.model or route.model, after=c.after)
-                for c in route.nodes
+                Candidate(
+                    node=c.node,
+                    model=spec.model or c.model or route.model,
+                    after=c.after,
+                    wake_after=c.wake_after if c.wake_after is not None or step is None else step * i,
+                )
+                for i, c in enumerate(route.nodes)
             ]
         if spec.node:
             if spec.node not in self.nodes:
