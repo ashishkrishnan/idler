@@ -8,6 +8,8 @@
     <strong>A job queue for the GPU machine you already own.</strong>
   </p>
 
+  <img src="docs/how-it-works.gif" alt="Queued jobs wait while the GPU machine is asleep; Idler wakes it, runs them, and lets it sleep again" width="720" />
+
   <p>
     <a href="#is-this-for-you">Is this for you?</a> •
     <a href="#get-started">Get started</a> •
