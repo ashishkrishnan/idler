@@ -617,3 +617,35 @@ async def test_manual_wake_requires_settings():
     world = World({"pi": PI})
     with pytest.raises(ValueError):
         await world.engine.wake("pi")
+
+
+SPARE = {**PI, "wake": {"url": "http://plug/on"}}
+
+
+async def backlog(route):
+    world = World({"pc": PC, "pi": SPARE}, {"r": {"model": "m", "nodes": ["pc", "pi"], **route}})
+    world.up.add("pc")
+    world.gate = asyncio.Event()
+    world.submit(route="r")
+    world.submit(route="r")
+    await world.tick(settle=False)
+    await asyncio.sleep(0.01)
+    return world
+
+
+async def test_backlog_on_a_busy_node_does_not_wake_the_next_one_by_default():
+    world = await backlog({})
+    await world.tick(3600, settle=False)
+    await asyncio.sleep(0.01)
+    assert world.power.wakes == []
+    world.gate.set()
+
+
+async def test_backlog_wakes_the_next_node_once_a_job_has_waited_long_enough():
+    world = await backlog({"wake_more_after": "5m"})
+    await world.tick(299, settle=False)
+    assert world.power.wakes == []
+    await world.tick(2, settle=False)
+    await asyncio.sleep(0.01)
+    assert world.power.wakes == ["http://plug/on"]
+    world.gate.set()

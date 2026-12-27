@@ -109,3 +109,13 @@ def test_load_fails_on_unset_variable(tmp_path):
     path.write_text("nodes:\n  pc:\n    endpoint: http://pc/v1\n    api_key: ${NOPE_NOT_SET}\n")
     with pytest.raises(ValueError):
         load(path)
+
+
+def test_wake_more_after_staggers_route_candidates():
+    cfg = Config.model_validate(
+        {
+            "nodes": {name: {"endpoint": f"http://{name}/v1"} for name in "abc"},
+            "routes": {"r": {"model": "m", "wake_more_after": "5m", "nodes": ["a", "b", {"node": "c", "wake_after": 60}]}},
+        }
+    )
+    assert [c.wake_after for c in cfg.candidates(JobSpec(route="r"))] == [0, 300, 60]
