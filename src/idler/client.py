@@ -74,7 +74,7 @@ def _preview(job: dict[str, Any]) -> str:
 
 def build_job(args: argparse.Namespace, stdin: Callable[[], str] = sys.stdin.read) -> dict[str, Any]:
     job: dict[str, Any] = {}
-    for field in ("route", "node", "model", "template", "system", "priority", "ttl"):
+    for field in ("route", "node", "model", "template", "system", "priority", "ttl", "client"):
         value = getattr(args, field)
         if value is not None:
             job[field] = value
@@ -120,7 +120,8 @@ def submit(http: httpx.Client, args: argparse.Namespace, out: Printer = print) -
 
 
 def jobs(http: httpx.Client, args: argparse.Namespace, out: Printer = print) -> int:
-    params = {"limit": args.limit, **({"state": args.state} if args.state else {})}
+    params = {"limit": args.limit}
+    params.update({key: value for key in ("state", "client") if (value := getattr(args, key, None))})
     found = _call(http, "GET", "/jobs", params=params)
     if args.json:
         out(json.dumps(found, indent=2))
@@ -129,8 +130,19 @@ def jobs(http: httpx.Client, args: argparse.Namespace, out: Printer = print) -> 
         out("no jobs")
         return 0
     now = time.time()
-    rows = [["ID", "STATE", "NODE", "SUBMITTED", "RESULT"]]
-    rows += [[j["id"], j["state"], j.get("node") or "-", _age(j["created_at"], now), _preview(j)] for j in found]
+    named = any(j.get("client") for j in found)
+    rows = [["ID", "STATE", "NODE", *(["CLIENT"] if named else []), "SUBMITTED", "RESULT"]]
+    rows += [
+        [
+            j["id"],
+            j["state"],
+            j.get("node") or "-",
+            *([j.get("client") or "-"] if named else []),
+            _age(j["created_at"], now),
+            _preview(j),
+        ]
+        for j in found
+    ]
     _table(rows, out)
     return 0
 

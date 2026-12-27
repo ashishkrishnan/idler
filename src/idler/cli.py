@@ -39,11 +39,13 @@ def _parser() -> argparse.ArgumentParser:
     submit.add_argument("--embed", action="store_true", help="embed the text instead of answering it")
     submit.add_argument("--transcribe", metavar="AUDIO", help="audio file or URL to transcribe")
     submit.add_argument("--priority", type=int)
+    submit.add_argument("--client", default=os.environ.get("IDLER_CLIENT"), help="name of the service sending the job")
     submit.add_argument("--ttl", help="give up if not started within this time, e.g. 2h")
     submit.add_argument("-w", "--wait", type=float, default=0, help="seconds to wait for the result (max 300)")
 
     jobs = commands.add_parser("jobs", parents=[remote], help="list jobs")
     jobs.add_argument("--state", choices=["queued", "running", "done", "failed", "cancelled"])
+    jobs.add_argument("--client", help="only jobs sent by this client")
     jobs.add_argument("--limit", type=int, default=20)
 
     job = commands.add_parser("job", parents=[remote], help="show one job's result")
