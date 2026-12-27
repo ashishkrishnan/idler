@@ -177,6 +177,28 @@ class Store:
         )
         return [_job(row) for row in rows]
 
+    def waiting(self) -> list[Job]:
+        rows = self._all(
+            "SELECT * FROM jobs WHERE state = 'queued' ORDER BY priority DESC, created_at, rowid"
+        )
+        return [_job(row) for row in rows]
+
+    def finished_since(self, since: float, limit: int = 200) -> list[Job]:
+        rows = self._all(
+            "SELECT * FROM jobs WHERE state IN ('done', 'failed', 'cancelled') AND finished_at >= ?"
+            " ORDER BY finished_at DESC LIMIT ?",
+            (since, limit),
+        )
+        return [_job(row) for row in rows]
+
+    def counts_since(self, since: float) -> dict[str, int]:
+        rows = self._all(
+            "SELECT state, COUNT(*) n FROM jobs WHERE state IN ('done', 'failed', 'cancelled')"
+            " AND finished_at >= ? GROUP BY state",
+            (since,),
+        )
+        return {row["state"]: row["n"] for row in rows}
+
     def counts(self) -> dict[str, int]:
         return {row["state"]: row["n"] for row in self._all("SELECT state, COUNT(*) n FROM jobs GROUP BY state")}
 
