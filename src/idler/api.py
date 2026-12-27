@@ -3,19 +3,41 @@ from __future__ import annotations
 import asyncio
 import hmac
 from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
 from croniter import croniter
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import __version__
 from .config import Config, JobSpec, Strict
 from .engine import Engine, next_cron
-from .store import TERMINAL, Store
+from .store import TERMINAL, Job, Store
 
 MAX_WAIT = 300
+WEB = Path(__file__).parent / "web"
+
+
+def title(spec: JobSpec) -> str:
+    said = [m.get("content") for m in spec.messages or [] if m.get("role") == "user"]
+    text = (
+        spec.prompt
+        or next((c for c in reversed(said) if isinstance(c, str)), None)
+        or (spec.input if isinstance(spec.input, str) else None)
+        or spec.audio_url
+        or spec.image_url
+        or spec.kind
+    )
+    line = " ".join(text.split())
+    return line if len(line) <= 120 else line[:117] + "..."
+
+
+def row(job: Job) -> dict[str, Any]:
+    return {**job.public(), "kind": job.spec.kind, "title": title(job.spec), "route": job.spec.route}
 
 
 class JobIn(JobSpec):
@@ -80,6 +102,34 @@ def create_app(
     @app.get("/", dependencies=secured)
     async def overview() -> dict[str, Any]:
         return {"version": __version__, "jobs": store.counts(), "nodes": engine.snapshot()}
+
+    @app.get("/summary", dependencies=secured)
+    async def summary(window: str = Query("today", pattern="^(today|24h)$")) -> dict[str, Any]:
+        now = engine.clock()
+        if window == "24h":
+            since = now - 86400
+        else:
+            since = datetime.fromtimestamp(now).astimezone().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        waiting = store.waiting()
+        running = store.list("running", 500)
+        nodes = engine.snapshot()
+        for node in nodes:
+            node_cfg = cfg.nodes[node["name"]]
+            node["can_wake"] = node_cfg.wake is not None
+            node["can_sleep"] = node_cfg.shutdown is not None
+        return {
+            "version": __version__,
+            "now": now,
+            "since": since,
+            "window": window,
+            "counts": {"queued": len(waiting), "running": len(running), "done": 0, "failed": 0, "cancelled": 0}
+            | store.counts_since(since),
+            "nodes": nodes,
+            "running": [row(job) for job in running],
+            "queued": [{**row(job), "waiting_on": engine.waiting_on(job)} for job in waiting],
+            "finished": [row(job) for job in store.finished_since(since)],
+            "schedules": [schedule.public() for schedule in store.schedules()],
+        }
 
     @app.post("/jobs", status_code=202, dependencies=secured)
     async def submit(body: JobIn, wait: float = Query(0, ge=0, le=MAX_WAIT)) -> dict[str, Any]:
@@ -161,4 +211,5 @@ def create_app(
         node_or_404(body.node)
         return engine.heartbeat(body.node, body.busy, body.reasons, body.os)
 
+    app.mount("/dashboard", StaticFiles(directory=WEB, html=True), name="dashboard")
     return app
