@@ -46,7 +46,9 @@ routes:
         after: 30m
 ```
 
-Nodes are tried in order. The first one that is online, free and not in use gets the job. If none is ready, the first one that can be woken is woken. A node with `after` is ignored until the job has waited that long. A route named `default` is used when a job names no route, node or model.
+Nodes are tried in order. The first one that is online, free and not in use gets the job. If none is ready, the first one that can be woken is woken. A node with `after` is ignored until the job has waited that long.
+
+A busy node is not by itself a reason to wake the next one. Set `wake_more_after` on the route to change that: with `wake_more_after: 5m`, the second node is woken once a job has waited 5 minutes behind a busy first node, the third at 10 minutes, and so on. A node entry can set its own `wake_after` instead. A route named `default` is used when a job names no route, node or model.
 
 A job can also skip routes: `{"node": "pi", "model": "gemma3:1b", ...}` targets one node, and `{"model": "llava", ...}` uses any node that lists that model.
 

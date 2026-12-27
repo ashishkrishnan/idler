@@ -19,6 +19,7 @@
 | `ttl` | Fail the job if it has not started within this time |
 | `max_attempts` | Override the hub default |
 | `callback_url` | POSTed the job when it finishes |
+| `client` | Name of the service sending the job (64 characters at most). Shown on the dashboard and usable as a filter |
 
 States are `queued`, `running`, `done`, `failed`, `cancelled`. Server errors, timeouts and connection failures are retried; other 4xx responses fail the job at once.
 
@@ -35,7 +36,7 @@ What each kind calls on the node, and what `result` holds:
 | Method | Path | |
 | --- | --- | --- |
 | `POST` | `/jobs?wait=<seconds>` | Submit; optionally hold the request until it finishes (max 300) |
-| `GET` | `/jobs?state=&limit=` | List |
+| `GET` | `/jobs?state=&client=&limit=` | List |
 | `GET` | `/jobs/{id}` | Detail, including the full model response |
 | `DELETE` | `/jobs/{id}` | Cancel |
 | `GET` | `/nodes` | Status: `online`, `in_use`, `waking`, `going_to_sleep`, `no_endpoint`, `offline`, `unreachable` |
