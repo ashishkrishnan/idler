@@ -198,9 +198,16 @@ Client commands read `IDLER_HUB` (default `http://localhost:8000`) and `IDLER_AP
 
 ## Dashboard
 
-Open `http://<hub>:8000/dashboard/` to see what is queued and why it is waiting, what is running, what finished today, and the state of each machine. Click a job to read its prompt and result or to cancel it. If `hub.api_key` is set, the page asks for it once.
+Open `http://<hub>:8000/dashboard/`. If `hub.api_key` is set, the page asks for it once. A switch in the header picks between two views:
 
-<img src="docs/screenshots/dashboard.png" alt="The dashboard with one job running, one waiting for a machine to wake, and three done today" width="820" />
+- **Live** draws each machine with its queue: jobs wait on the left, the line shows a wake or a run in progress, and the screen shows what the machine is doing.
+- **List** has the counts for today and tables of running, queued and finished jobs, with the reason each queued job is waiting.
+
+In both, click a job to read its prompt and result or to cancel it.
+
+<img src="docs/screenshots/dashboard-live.png" alt="Live view: one machine working through its queue, another being woken for two waiting jobs" width="820" />
+
+<img src="docs/screenshots/dashboard.png" alt="List view with one job running, one waiting for a machine to wake, and three done today" width="820" />
 
 ## When something doesn't work
 
