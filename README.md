@@ -214,7 +214,7 @@ Each service can name itself so you can tell its jobs apart on the dashboard and
 
 ```bash
 curl -X POST http://hub:8000/jobs -H 'Content-Type: application/json' \
-  -d '{"route": "default", "client": "mailer", "prompt": "Summarise last night's mail"}'
+  -d '{"route": "default", "client": "mailer", "prompt": "Summarise the mail from last night"}'
 ```
 
 From the command line, pass `--client mailer` or set `IDLER_CLIENT`. Jobs from all services share one queue, ordered by `priority` and then age.
