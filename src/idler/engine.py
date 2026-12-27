@@ -22,6 +22,15 @@ SLEEP_RESEND = 120
 PROBE_TIMEOUT = 3
 ELSEWHERE_RECHECK = 60
 OWN_LOAD_GRACE = 30
+WAITING_ON = {
+    "online": "waiting for a slot on {node}",
+    "in_use": "{node} is in use",
+    "waking": "waking {node}",
+    "going_to_sleep": "{node} is going to sleep",
+    "no_endpoint": "{node} is on but its model server is not answering",
+    "unreachable": "{node} did not wake",
+    "offline": "{node} is asleep",
+}
 
 
 def next_cron(cron: str, now: float) -> float:
@@ -190,6 +199,20 @@ class Engine:
             }
             for node in self.nodes.values()
         ]
+
+    def waiting_on(self, job: Job) -> str:
+        now = self.clock()
+        if job.not_before > now:
+            return f"retrying in {round(job.not_before - now)}s"
+        try:
+            candidates = self.cfg.candidates(job.spec)
+        except ValueError as exc:
+            return str(exc)
+        if not candidates:
+            return "no node can run it"
+        name = candidates[0].node
+        status = self.nodes[name].status(now, self.cfg.hub.agent_ttl)
+        return WAITING_ON.get(status, "{node} is " + status).format(node=name)
 
     async def wake(self, name: str) -> None:
         node = self.nodes[name]
