@@ -15,6 +15,7 @@
     <a href="#get-started">Get started</a> •
     <a href="#what-you-can-do-with-it">Examples</a> •
     <a href="#commands">Commands</a> •
+    <a href="#dashboard">Dashboard</a> •
     <a href="#when-something-doesnt-work">Troubleshooting</a> •
     <a href="#reference">Reference</a>
   </p>
@@ -194,6 +195,12 @@ print(job["state"], job["result"])
 | `idler wake <node>`, `idler sleep <node>` | Manual power control |
 
 Client commands read `IDLER_HUB` (default `http://localhost:8000`) and `IDLER_API_KEY`. Add `--json` for the raw response.
+
+## Dashboard
+
+Open `http://<hub>:8000/dashboard/` to see what is queued and why it is waiting, what is running, what finished today, and the state of each machine. Click a job to read its prompt and result or to cancel it. If `hub.api_key` is set, the page asks for it once.
+
+<img src="docs/screenshots/dashboard.png" alt="The dashboard with one job running, one waiting for a machine to wake, and three done today" width="820" />
 
 ## When something doesn't work
 
