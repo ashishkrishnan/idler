@@ -43,6 +43,8 @@ What each kind calls on the node, and what `result` holds:
 | `GET` `POST` | `/schedules` | List, create (`{"cron": ..., "template": ...}` or `{"cron": ..., "job": {...}}`) |
 | `DELETE` | `/schedules/{id}` | Remove an API-created schedule |
 | `GET` | `/` | Job counts and node status |
+| `GET` | `/summary?window=today\|24h` | What the dashboard shows: queued jobs and why each is waiting, running jobs, and jobs finished since local midnight or in the last 24 hours |
+| `GET` | `/dashboard/` | The dashboard page, no auth; it asks for the API key itself |
 | `GET` | `/healthz` | Liveness, no auth |
 
 Interactive docs are at `/docs`.
