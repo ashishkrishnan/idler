@@ -157,3 +157,12 @@ def test_summary_needs_the_api_key_but_the_page_does_not():
         assert page.status_code == 200
         assert "app.js" in page.text
         assert client.get("/dashboard/app.js").status_code == 200
+
+
+def test_jobs_carry_and_filter_by_client():
+    with make(run_engine=False) as client:
+        client.post("/jobs", json={"node": "pc", "model": "m", "prompt": "a", "client": "mailer"})
+        client.post("/jobs", json={"node": "pc", "model": "m", "prompt": "b"})
+        assert [job["client"] for job in client.get("/jobs").json()] == [None, "mailer"]
+        assert [job["client"] for job in client.get("/jobs?client=mailer").json()] == ["mailer"]
+        assert client.get("/summary").json()["queued"][0]["client"] == "mailer"
